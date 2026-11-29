@@ -418,7 +418,7 @@ void ChassisTask()
             /* 原地静止: 滞回死区 + 最小起步转速, 防死区边缘蹭轮抖动 */
             const float enter_deg = 3.5f;   /* 偏角超过 ±3.5° 启动跟随 */
             const float exit_deg  = 1.5f;   /* 追进 ±1.5° 立即停转并关闭四轮 */
-            const float kp        = 22.0f;  /* 22 × 30° = 660 -> 约 60°/s 跟随 */
+            const float kp        = 26.0f;  /* 26 × 30° = 780 -> 约 70.9°/s 跟随 */
             const float min_wz    = 160.0f; /* 约 9°/s 保底转速, 顺滑克服地面静摩擦进入停转区 */
             if (!follow_active)
             {
@@ -447,8 +447,8 @@ void ChassisTask()
     }
     case CHASSIS_ROTATE: // 自旋, 幅值随 LD 倍率变化, 方向来自命令符号
     {
-        /* 满倍率 2000 aps; 最低保 200 防止自旋过慢观察不到 */
-        float amp = 2000.0f * ((float)chassis_cmd_recv.chassis_speed_buff * 0.01f);
+        /* 满倍率 3000 aps; 最低保 200 防止自旋过慢观察不到 */
+        float amp = 3000.0f * ((float)chassis_cmd_recv.chassis_speed_buff * 0.01f);
         if (amp < 400.0f) amp = 400.0f;
         chassis_cmd_recv.wz = (chassis_cmd_recv.wz < 0.0f) ? -amp : amp;
         break;
