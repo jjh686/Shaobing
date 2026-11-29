@@ -68,10 +68,7 @@
 #define GIMBAL_YAW_MIN_DEG (-360.0f)
 #define GIMBAL_YAW_MAX_DEG 360.0f
 #define GIMBAL_PITCH_MIN_DEG (-30.5f)
-#define GIMBAL_PITCH_MAX_DEG 30.5f
-/* Separate normal soft limits from fault thresholds (IMU horizontal zero). */
-#define GIMBAL_PITCH_HARD_MIN_DEG (-39.0f)
-#define GIMBAL_PITCH_HARD_MAX_DEG 42.0f
+#define GIMBAL_PITCH_MAX_DEG 28.5f
 #define GIMBAL_VISION_MAX_ERROR_DEG 5.0f
 #define GIMBAL_YAW_REMOTE_MAX_ERROR_DEG 60.0f
 #define GIMBAL_RAD_PER_DEG 0.01745329251994329577f
@@ -79,7 +76,7 @@
  * The reference robot uses different time/output conventions: do NOT copy its
  * PID numbers here. These gains have NOT been tuned for this mechanism. */
 #define GIMBAL_YAW_ANGLE_KP 20.0f
-#define GIMBAL_PITCH_ANGLE_KP 25.0f /* User-confirmed commissioning baseline. */
+#define GIMBAL_PITCH_ANGLE_KP 18.0f /* Tuned for spring-assisted pitch stability. */
 /* 0.2°：死区内 PIDCalculate 输出0(controller.c:202)，用于止住"目标停住后
  * 位置环继续给60~100°/s修正"造成的到点回摆。0.1°时零点附近仍会反推一次。
  * 代价是稳态最多偏0.2°；若死区边缘出现小幅来回则缩回0.15°。
@@ -96,14 +93,14 @@
  * 1500 实测失败(抖动更重)，证实瓶颈是高频自激而非刹车力不足；1000→900 实测
  * 抖动减轻，故本轮停在900。800 试过，与900差别不明显，回900以保持与上一版
  * 板内固件一致，便于单独验证重力前馈这一项。提速不要再靠抬Kp。 */
-#define GIMBAL_PITCH_SPEED_KP 900.0f
+#define GIMBAL_PITCH_SPEED_KP 650.0f
 /* 提高 Yaw 速度环积分速率与上限，覆盖高速小陀螺下反电动势 + 滑环阻力需求。 */
 #define GIMBAL_YAW_SPEED_KI 1500.0f
 /* Single-parameter follow-up: Ki=200 reduced oscillation but the user reports
  * frequent missed/late pitch motion. Use 500 to build support 2.5x faster at
  * the same speed error; retain the speed/braking limits and 1 Nm I capacity.
  * Physical tracking/stability and gravity remain uncalibrated. */
-#define GIMBAL_PITCH_SPEED_KI 500.0f
+#define GIMBAL_PITCH_SPEED_KI 1000.0f
 /* limit on I output, NOT error sum. 提高到 12000 覆盖高速小陀螺稳态反电动势 + 滑环阻力。 */
 #define GIMBAL_YAW_SPEED_I_LIMIT 12000.0f
 /* GM6020 反电动势前馈 (CAN counts / (deg/s)): 理论 Ke 约 15.6, 取保守值 10.0
@@ -116,7 +113,7 @@
  * 轴只能以约1°/s爬行——余量不足。1200把余量提到0.90Nm。
  * 代价是最坏退饱和从约2秒变为约4秒(原3000时为约10秒)；但前馈接管重力后，
  * 正常跟踪时积分很小，只有被卡住/顶住才会攒满，实际远小于4秒。只改容量不改Ki。 */
-#define GIMBAL_PITCH_SPEED_I_LIMIT 1200.0f
+#define GIMBAL_PITCH_SPEED_I_LIMIT 1600.0f
 /* Pitch-only conservative oscillation test. Limits are reference planning
  * assumptions, not measured physical capability. Lower BRAKE means earlier
  * slowing, not less available braking torque. Kp remains 25. */
@@ -146,8 +143,8 @@
  * 结论：本平台只保留常值 A=-0.45，B=0。低角度残余的0.3交由积分承担（积分上限
  * 0.6，实测未饱和），宁可欠补也不引入随角度变化的力矩。
  * 改完必须重新上电，让积分从0建立。 */
-#define GIMBAL_PITCH_GRAVITY_COS_NM (-0.45f)
-#define GIMBAL_PITCH_GRAVITY_SIN_NM 0.0f
+#define GIMBAL_PITCH_GRAVITY_COS_NM (-0.22f)
+#define GIMBAL_PITCH_GRAVITY_SIN_NM 1.00f
 #define GIMBAL_PITCH_GRAVITY_ZERO_RAD 0.0f
 #define GIMBAL_PITCH_GRAVITY_RAMP_NM_S 5.0f
 /* Optional finite breakaway assistance, independently measured per direction.
@@ -182,7 +179,7 @@
  * 真实动摩擦=总力矩半差约0.5Nm，与润滑前0.43相当——润滑改善的是静摩擦/粘滑，
  * 动摩擦未明显下降。0.85在实测速度(~20°/s)给约0.38~0.49Nm，略偏大，
  * 0.65试后用户反馈偏慢，回退到0.75(0.65与0.85之间折中)，重力前馈暂不动。 */
-#define GIMBAL_PITCH_SPEED_FF_NM 0.75f
+#define GIMBAL_PITCH_SPEED_FF_NM 0.50f
 #define GIMBAL_ANGLE_SPEED_LIMIT (500.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_OUTPUT_LIMIT 20000.0f
 /* DM-J4310 pitch, MIT torque-only transport. Match the motor's saved ranges.

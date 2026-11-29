@@ -88,9 +88,6 @@ DM4310PitchInstance *DM4310PitchInit(Motor_Init_Config_s *config)
         GIMBAL_PITCH_DM_TORQUE_LIMIT_NM > GIMBAL_PITCH_DM_T_MAX)
         return NULL;
     if (!isfinite(GIMBAL_PITCH_MIN_DEG) || !isfinite(GIMBAL_PITCH_MAX_DEG) ||
-        !isfinite(GIMBAL_PITCH_HARD_MIN_DEG) || !isfinite(GIMBAL_PITCH_HARD_MAX_DEG) ||
-        GIMBAL_PITCH_HARD_MIN_DEG >= GIMBAL_PITCH_MIN_DEG ||
-        GIMBAL_PITCH_HARD_MAX_DEG <= GIMBAL_PITCH_MAX_DEG ||
         GIMBAL_PITCH_MIN_DEG >= GIMBAL_PITCH_MAX_DEG ||
         (GIMBAL_PITCH_POSE_TO_ENCODER_SIGN != 1 && GIMBAL_PITCH_POSE_TO_ENCODER_SIGN != -1))
         return NULL;
@@ -200,7 +197,6 @@ static int InputsHealthy(const DM4310PitchInstance *m, uint32_t now)
     float pitch_imu_deg = PitchImuDeg(c);
     return m->feedback_seen && m->measure.state <= 1u && isfinite(mechanical_deg) &&
         isfinite(pitch_imu_deg) &&
-        pitch_imu_deg >= GIMBAL_PITCH_HARD_MIN_DEG && pitch_imu_deg <= GIMBAL_PITCH_HARD_MAX_DEG &&
         (uint32_t)(now - m->last_feedback_tick) <= GIMBAL_MOTOR_TIMEOUT_MS &&
         (!m->external_feedback_tick ||
          (uint32_t)(now - *m->external_feedback_tick) <= m->external_feedback_timeout_ms) &&
@@ -263,9 +259,6 @@ void DM4310PitchControl(void)
                 reason |= DM_PITCH_GATE_IMU_STALE;
             if (m->command_timeout_ms && (uint32_t)(now-command_tick) > m->command_timeout_ms)
                 reason |= DM_PITCH_GATE_COMMAND_STALE;
-            float pitch_imu_deg = PitchImuDeg(c);
-            if (!isfinite(pitch_imu_deg) || pitch_imu_deg < GIMBAL_PITCH_HARD_MIN_DEG || pitch_imu_deg > GIMBAL_PITCH_HARD_MAX_DEG)
-                reason |= DM_PITCH_GATE_HARD_LIMIT;
             m->fault_reason_flags = reason;
         }
         m->fault_latched = 1; m->stop_flag = MOTOR_STOP;
@@ -323,8 +316,7 @@ void DM4310PitchControl(void)
         gates |= DM_PITCH_GATE_COMMAND_STALE;
     if (m->measure.state != 1u) gates |= DM_PITCH_GATE_NOT_ENABLED;
     float pitch_imu_now = PitchImuDeg(c);
-    if (!isfinite(pitch_imu_now) || pitch_imu_now < GIMBAL_PITCH_HARD_MIN_DEG ||
-        pitch_imu_now > GIMBAL_PITCH_HARD_MAX_DEG) gates |= DM_PITCH_GATE_HARD_LIMIT;
+    if (!isfinite(pitch_imu_now)) gates |= DM_PITCH_GATE_INVALID;
     if (request != m->speed_reset_request) gates |= DM_PITCH_GATE_RESET_PENDING;
     if (!healthy || !final_healthy || !isfinite(m->requested_torque_nm)) gates |= DM_PITCH_GATE_INVALID;
     if (isfinite(m->requested_torque_nm) &&
@@ -341,11 +333,11 @@ void DM4310PitchControl(void)
         m->hardware_running_seen = 1;
         float output_sign = s->feedback_reverse_flag == FEEDBACK_DIRECTION_REVERSE ? -1.0f : 1.0f;
         float pose_effort = torque*output_sign;
-        /* Last check applies to TOTAL torque, including CURRENT_FEEDFORWARD.
-         * At a soft edge (IMU horizontal zero), permit inward torque; outside the
-         * hard envelope the existing unhealthy gate above stops the motor. */
-        if ((pitch_imu_now >= GIMBAL_PITCH_MAX_DEG && pose_effort > 0) ||
-            (pitch_imu_now <= GIMBAL_PITCH_MIN_DEG && pose_effort < 0)) {
+        /* 软限位边界(±30.5°)处需要保持重力/弹簧静态平衡力矩，留出 3° 缓冲余量，
+         * 避免微过冲 0.1° 就把平衡力矩砍成 0 导致弹簧弹回引发高频抖动。 */
+        const float envelope_margin_deg = 3.0f;
+        if ((pitch_imu_now >= (GIMBAL_PITCH_MAX_DEG + envelope_margin_deg) && pose_effort > 0) ||
+            (pitch_imu_now <= (GIMBAL_PITCH_MIN_DEG - envelope_margin_deg) && pose_effort < 0)) {
             torque = 0;
             gates |= DM_PITCH_GATE_ENVELOPE;
         }

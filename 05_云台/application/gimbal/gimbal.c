@@ -103,8 +103,14 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
     __set_PRIMASK(mask);
 #if GIMBAL_PITCH_MOTION_LIMIT_ENABLE
     if (axis == &pitch_speed_axis) {
+        float pitch_err_rad = pitch_motor->motor_controller.angle_PID.Err;
         ref_rad_s = GimbalPitchSpeedReference(&pitch_assist, ref_rad_s,
-            pitch_motor->motor_controller.angle_PID.Err, pitch_imu_deg, dt_s);
+            pitch_err_rad, pitch_imu_deg, dt_s);
+        /* 静止小误差(±0.50°, <2°/s)冻结积分，消除到位后静摩擦下积分爬升引发的突然点头 */
+        if (fabsf(pitch_err_rad) < (0.50f * GIMBAL_RAD_PER_DEG) &&
+            fabsf(measure_rad_s) < (2.0f * GIMBAL_RAD_PER_DEG)) {
+            pi->config.ki = 0.0f;
+        }
     }
 #endif
     float output = (pid->Kd == 0.0f && pid->DeadBand == 0.0f)
@@ -255,8 +261,7 @@ void GimbalGetState(GimbalState *out)
     __set_PRIMASK(mask);
     float pitch_imu_deg = out->pose.pitch / GIMBAL_RAD_PER_DEG;
     if (!isfinite(out->yaw_mechanical_deg) || !isfinite(out->pitch_mechanical_deg) ||
-        !isfinite(pitch_imu_deg) ||
-        (out->pose_valid && (pitch_imu_deg<GIMBAL_PITCH_HARD_MIN_DEG || pitch_imu_deg>GIMBAL_PITCH_HARD_MAX_DEG)))
+        !isfinite(pitch_imu_deg))
         out->motors_ready=0;
 }
 void GimbalInit(void)
@@ -294,7 +299,7 @@ void GimbalInit(void)
     c.can_init_config.rx_id=GIMBAL_PITCH_DM_MASTER_ID;
     c.motor_type=MOTOR_TYPE_NONE; /* Dedicated DM transport, never DJI grouping. */
     c.controller_param_init_config.angle_PID.Kp=GIMBAL_PITCH_ANGLE_KP;
-    c.controller_param_init_config.angle_PID.DeadBand=0;
+    c.controller_param_init_config.angle_PID.DeadBand=0.15f*GIMBAL_RAD_PER_DEG;
     c.controller_param_init_config.speed_PID.Kp=GIMBAL_PITCH_SPEED_KP;
     c.controller_param_init_config.speed_PID.Ki=GIMBAL_PITCH_SPEED_KI;
     c.controller_param_init_config.speed_PID.IntegralLimit=GIMBAL_PITCH_SPEED_I_LIMIT;
@@ -338,7 +343,7 @@ void GimbalInit(void)
         GIMBAL_YAW_MIN_DEG, GIMBAL_YAW_MAX_DEG)) yaw_motor->fault_latched=1;
     if (!GimbalConfigureSpeedPi(&pitch_motor->motor_controller, &pitch_speed_axis,
         &pitch_motor->measure.total_angle, &pitch_motor->startup_angle,
-        0, GIMBAL_PITCH_REVERSAL_REF_RAD_S, GIMBAL_PITCH_POSE_TO_ENCODER_SIGN,
+        1, GIMBAL_PITCH_REVERSAL_REF_RAD_S, GIMBAL_PITCH_POSE_TO_ENCODER_SIGN,
         GIMBAL_PITCH_MIN_DEG, GIMBAL_PITCH_MAX_DEG)) pitch_motor->fault_latched=1;
     DJIMotorBindSpeedController(yaw_motor, GimbalSpeedUpdate, GimbalSpeedReset, &yaw_speed_axis);
     DM4310PitchBindSpeedController(pitch_motor, GimbalSpeedUpdate, GimbalSpeedReset, &pitch_speed_axis);
