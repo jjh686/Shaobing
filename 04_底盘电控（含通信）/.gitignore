@@ -1,4 +1,16 @@
-# Windows build trees only.
-# build/chassis 与 build/gimbal 是仓库里已提交的 Linux 构建树，不受这些规则影响。
-build/chassis-win/
-build/gimbal-win/
+# 构建与日志产物（烧录固件统一放仓库根目录 _flash/）
+build/
+logs/
+artifacts/
+tmp/
+*.log
+*.o
+*.obj
+*.d
+*.map
+*.elf
+*.bin
+*.hex
+__pycache__/
+*.pyc
+.vscode/.cortex-debug.*.json
