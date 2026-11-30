@@ -76,7 +76,7 @@ if (-not $junctionOk) {
     Write-Host "created junction: $junctionDir -> $root"
 }
 
-$src   = Join-Path $junctionDir "chassis_driver\basic_framework"
+$src   = $junctionDir
 $build = Join-Path $junctionDir "build\chassis-win"
 
 # Drop a cache that was generated with another generator or another configure path.
@@ -103,20 +103,16 @@ if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
 & $cmake --build $build -j 4
 if ($LASTEXITCODE -ne 0) { throw "cmake build failed" }
 
-New-Item -ItemType Directory -Force $artifacts | Out-Null
-foreach ($ext in @("elf", "hex", "bin")) {
-    $from = Join-Path $build "basic_framework.$ext"
-    if (-not (Test-Path $from)) { throw "missing build output: $from" }
-    Copy-Item $from (Join-Path $artifacts "DiPan_Board.$ext") -Force
-}
-
 # Debuggers (EmberProbe) cannot open this project through its CJK path, so keep an
-# ASCII-only copy one level above the board folders. _flash/ is the debug entry.
+# ASCII-only copy one level above the board folders. _flash/ is the unified flash entry.
 $flash = Join-Path (Split-Path -Parent $root) "_flash"
 New-Item -ItemType Directory -Force $flash | Out-Null
-Copy-Item (Join-Path $artifacts "DiPan_Board.elf") $flash -Force
-Copy-Item (Join-Path $artifacts "DiPan_Board.hex") $flash -Force
+foreach ($ext in @("elf", "hex")) {
+    $from = Join-Path $build "basic_framework.$ext"
+    if (-not (Test-Path $from)) { throw "missing build output: $from" }
+    Copy-Item $from (Join-Path $flash "DiPan_Board.$ext") -Force
+}
 
-arm-none-eabi-size (Join-Path $artifacts "DiPan_Board.elf")
-Write-Host "Built chassis firmware: $(Join-Path $artifacts 'DiPan_Board.elf') (not flashed)"
-Write-Host "Published for debugger: $(Join-Path $flash 'DiPan_Board.elf')"
+arm-none-eabi-size (Join-Path $flash "DiPan_Board.elf")
+Write-Host "Built chassis firmware: $(Join-Path $build 'basic_framework.elf') (not flashed)"
+Write-Host "Published for flash/debug: $(Join-Path $flash 'DiPan_Board.elf')"

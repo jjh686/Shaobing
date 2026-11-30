@@ -62,11 +62,9 @@
 
 | 中文分类 | 目录 | 内容 |
 | --- | --- | --- |
-| 当前底盘固件与通信 | [`chassis_driver/basic_framework/`](04_底盘电控（含通信）/chassis_driver/basic_framework/) | 底盘 C 板的现用源码与构建工程 |
-| 历史通信参考 | [`communication_reference/`](04_底盘电控（含通信）/communication_reference/) | 历史协议和参考工程 |
-| 联调工具与测试 | [`tools/`](04_底盘电控（含通信）/tools/)、[`tests/`](04_底盘电控（含通信）/tests/) | 小电脑联调工具及底盘回归测试 |
-| 固件发布与构建产物 | [`release/`](04_底盘电控（含通信）/release/)、[`artifacts/`](04_底盘电控（含通信）/artifacts/)、[`build/`](04_底盘电控（含通信）/build/) | 发布固件、保留的编译输出及本机构建目录 |
-| 文档与运行记录 | [`docs/`](04_底盘电控（含通信）/docs/)、[`logs/`](04_底盘电控（含通信）/logs/)、[`tmp/`](04_底盘电控（含通信）/tmp/) | 说明、日志与临时数据 |
+| 当前底盘固件与通信 | [`application/`](04_底盘电控（含通信）/application/)、[`modules/`](04_底盘电控（含通信）/modules/)、[`bsp/`](04_底盘电控（含通信）/bsp/) | 底盘 C 板的现用源码与构建工程 |
+| 上位机串口检查脚本 | [`communication_reference/pc/`](04_底盘电控（含通信）/communication_reference/pc/) | 供 `02_导航` 实车脚本调用的串口检查与联调脚本 |
+| 联调工具与测试 | [`tools/`](04_底盘电控（含通信）/tools/)、[`tests/`](04_底盘电控（含通信）/tests/) | 编译脚本、小电脑联调工具及底盘回归测试 |
 
 ## 模块之间的数据流
 

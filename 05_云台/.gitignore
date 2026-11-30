@@ -1,66 +1,17 @@
-# Prerequisites
-*.d
-
-# Object files
+# 构建与日志产物（烧录固件统一放仓库根目录 _flash/）
+build/
+logs/
+artifacts/
+tmp/
+*.log
 *.o
-*.ko
 *.obj
-*.elf
-
-# Linker output
-*.ilk
+*.d
 *.map
-*.exp
-
-# Precompiled Headers
-*.gch
-*.pch
-
-# Libraries
-*.la
-*.lo
-
-# Shared objects (inc. Windows DLLs)
-*.dll
-*.so
-*.so.*
-*.dylib
-
-# Executables
-*.exe
-*.out
-*.app
-*.i*86
-*.x86_64
-
-# Debug files
-*.dSYM/
-*.su
-*.idb
-*.pdb
-
-# Kernel Module Compile Results
-*.mod*
-*.cmd
-.tmp_versions/
-modules.order
-Module.symvers
-Mkfile.old
-dkms.conf
-build
-./idea
-.vscode/.cortex-debug.peripherals.state.json
-.vscode/.cortex-debug.registers.state.json
+*.elf
+*.bin
+*.hex
+__pycache__/
+*.pyc
+.vscode/.cortex-debug.*.json
 *.jdebug*
-
-# 烧录产物目录：留给 EmberProbe 扫描，别被上面的 *.elf 等规则忽略
-!artifacts/
-!artifacts/*.elf
-!artifacts/*.hex
-!artifacts/*.bin
-
-# 版本发布包中的烧录产物需要保留
-!release/
-!release/**/*.elf
-!release/**/*.hex
-!release/**/*.bin
