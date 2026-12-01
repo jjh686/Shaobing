@@ -26,8 +26,8 @@ static Gimbal_Ctrl_Cmd_s command;
 #if !GIMBAL_AUTO_AIM_ON_BOOT
 /* 0=零力, 1=摇杆遥控, 2=视觉自瞄, 3=视觉无目标保持 */
 static uint8_t previous_source;
-/* CH6(RD 旋钮) 射频上限: 满旋钮时的发射速率(发/秒), 对齐 basic_framework 实车验证值 */
-#define ET08A_SHOOT_RATE_MAX         9.0f
+/* CH6(RD 旋钮) 射频上限: 满旋钮时的发射速率(发/秒) */
+#define ET08A_SHOOT_RATE_MAX         6.0f
 /* 离线容忍: 40 × 5ms = 200ms, 过滤偶发单帧 SBUS 丢包 */
 #define ET08A_RC_OFFLINE_TOL_FRAMES  40u
 

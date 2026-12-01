@@ -19,16 +19,19 @@ static Shoot_Upload_Data_s shoot_feedback_data; // 回传给cmd的发射状态
 // dwt定时,计算冷却用
 static float hibernate_time = 0, dead_time = 0;
 
-/* ---------------- 拨盘卡弹检测 (移植自 basic_framework 实测验证版) ----------------
- * 判定用「speed 低 + Output 高 + 持续 250ms」, 过滤瞬时挤压
+/* ---------------- 拨盘卡弹检测 (漏桶计时 + 三级渐进退弹 + 换向宽限) ----------------
+ * 判定用「speed 低 + Output 高 + 漏桶累计 160ms」, 防止单帧弹性抖动清零计时导致久堵不退
  */
-#define LOADER_STALL_SPEED      1500.0f     /* aps, 低于此视为没在转 */
-#define LOADER_STALL_OUT        6000.0f     /* 电流指令, 高于此视为硬顶 */
-#define LOADER_STALL_MS         250.0f      /* 持续多久判定卡弹 */
-#define LOADER_REVERSE_MS       300.0f      /* 反转退弹时长 */
-#define LOADER_REVERSE_SPEED  (-6000.0f)    /* 反转速度 aps */
-#define LOADER_RETRY_MAX        3           /* 连续退弹次数上限 */
-#define LOADER_OK_RESET_MS      600.0f      /* 正常转满 600ms 归还配额 */
+#define LOADER_STALL_SPEED      2200.0f     /* aps, 低于此且高出力视为堵转 */
+#define LOADER_STALL_OUT        5000.0f     /* 电流指令, 高于此视为硬顶(匹配 6A 限流) */
+#define LOADER_STALL_MS         160.0f      /* 漏桶累计多久判定卡弹 */
+#define LOADER_STALL_DECAY_MS   15.0f       /* 正常转动时每 5ms 周期漏桶衰减值 */
+#define LOADER_REV_STALL_SPEED  1000.0f     /* 反转过程中低于此且高出力视为反卡 */
+#define LOADER_REV_STALL_MS     120.0f      /* 反转反卡超此时间提前结束反转 */
+#define LOADER_GRACE_MS         100.0f      /* 反转切回正转的换向宽限期(防倒转过零误判) */
+#define LOADER_REVERSE_SPEED  (-6000.0f)    /* 手动反转 / 一级退弹速度 aps */
+#define LOADER_RETRY_MAX        5           /* 连续退弹次数上限 */
+#define LOADER_OK_RESET_MS      400.0f      /* 正常转满 400ms 归还配额 */
 #define LOADER_COOLDOWN_MS      1000.0f     /* 初始冷却时长 */
 #define LOADER_COOLDOWN_MAX     4000.0f     /* 冷却时长上限(指数退避) */
 #define LOADER_STALL_TOTAL_MAX  3000.0f     /* 累计堵转 3s 强制停机(C610 无温度反馈) */
@@ -41,8 +44,11 @@ typedef enum
 } loader_state_e;
 
 static loader_state_e loader_state       = LOADER_NORMAL;
-static float loader_stall_ms             = 0.0f;
+static float loader_stall_ms             = 0.0f; /* 漏桶累计堵转时长 ms */
+static float loader_rev_stall_ms         = 0.0f; /* 反转过程防反卡累计时长 ms */
 static float loader_reverse_end          = 0.0f;
+static float loader_reverse_speed        = LOADER_REVERSE_SPEED;
+static float loader_grace_end            = 0.0f; /* 换向宽限截止时刻 ms */
 static float loader_cooldown_end         = 0.0f;
 static float loader_ok_ms                = 0.0f;
 static float loader_stall_total_ms       = 0.0f;
@@ -141,16 +147,16 @@ void ShootInit()
                 .Kd = 0,
                 .Improve = PID_Integral_Limit,
                 .IntegralLimit = 2000,
-                .MaxOut = 7000,         // 7A (C610 满量程 ±10000 = ±10A)
-                .Output_LPF_RC = 0.05f, // 50ms 滤波, 平滑输出
+                .MaxOut = 6000,         // 6A (C610 满量程 ±10000 = ±10A)
+                .Output_LPF_RC = 0.01f, // 10ms 滤波, 兼顾平滑与干脆换向
             },
             .current_PID = {
-                .Kp = 0.7,
-                .Ki = 0.1,
+                .Kp = 0.7f,             // 保持 <1.0 避免 1ms CAN 反馈延迟引发 500Hz 震荡
+                .Ki = 50.0f,            // PIDCalculate 乘 dt(0.001s)，50.0 对应 ~30ms 平滑追满 6A
                 .Kd = 0,
                 .Improve = PID_Integral_Limit,
-                .IntegralLimit = 5000,
-                .MaxOut = 7000,         // 与 speed_PID.MaxOut 同步为 7A
+                .IntegralLimit = 6000,  // 与 MaxOut 一致，允许稳态跟踪满 6A
+                .MaxOut = 6000,         // 与 speed_PID.MaxOut 同步为 6A
             },
         },
         .controller_setting_init_config = {
@@ -177,7 +183,12 @@ static uint8_t LoaderJamHandler(void)
     if (!loader || !loader->feedback_seen)
         return 0;
 
+    static float last_now = 0.0f;
     const float now = DWT_GetTimeline_ms();
+    float dt_ms = (last_now > 0.0f) ? (now - last_now) : 5.0f;
+    if (dt_ms < 1.0f || dt_ms > 20.0f)
+        dt_ms = 5.0f;
+    last_now = now;
 
     /* ========== 冷却中: 期满自动恢复 ========== */
     if (loader_state == LOADER_COOLDOWN)
@@ -189,64 +200,100 @@ static uint8_t LoaderJamHandler(void)
         loader_state       = LOADER_NORMAL;
         loader_retry_cnt   = 0;
         loader_ok_ms       = 0.0f;
+        loader_stall_ms    = 0.0f;
+        loader_rev_stall_ms = 0.0f;
         loader_cooldown_ms = LOADER_COOLDOWN_MS;
+        loader_grace_end   = now + LOADER_GRACE_MS;
+        DJIMotorRequestSpeedReset(loader, 0);
         LOGINFO("[SHOOT] loader cooldown done, resume");
         return 0;
     }
 
-    /* ========== 退弹中 ========== */
+    /* ========== 退弹中 (含反转防反卡保护) ========== */
     if (loader_state == LOADER_REVERSING)
     {
-        if (now < loader_reverse_end)
+        const uint8_t rev_stalling =
+            (fabsf(loader->measure.speed_aps) < LOADER_REV_STALL_SPEED) &&
+            (fabsf(loader->motor_controller.speed_PID.Output) >= LOADER_STALL_OUT);
+        if (rev_stalling)
+        {
+            loader_rev_stall_ms += dt_ms;
+        }
+        else
+        {
+            loader_rev_stall_ms -= 3.0f * dt_ms;
+            if (loader_rev_stall_ms < 0.0f)
+                loader_rev_stall_ms = 0.0f;
+        }
+
+        if (now < loader_reverse_end && loader_rev_stall_ms < LOADER_REV_STALL_MS)
         {
             ShootMotorEnable(loader);
             DJIMotorOuterLoop(loader, SPEED_LOOP);
-            DJIMotorSetRef(loader, LOADER_REVERSE_SPEED);
+            DJIMotorSetRef(loader, loader_reverse_speed);
             return 1;
         }
-        loader_state    = LOADER_NORMAL;
-        loader_stall_ms = 0.0f;
+
+        loader_state        = LOADER_NORMAL;
+        loader_stall_ms     = 0.0f;
+        loader_rev_stall_ms = 0.0f;
+        loader_grace_end    = now + LOADER_GRACE_MS;
+        DJIMotorRequestSpeedReset(loader, 0);
         return 0;
     }
 
-    /* ========== 正常转动判定 ========== */
-    const uint8_t rotating =
-        (fabsf(loader->measure.speed_aps) >= LOADER_STALL_SPEED) ||
-        (fabsf(loader->motor_controller.speed_PID.Output) < LOADER_STALL_OUT);
-
-    if (rotating)
+    /* 反转切回正转后的宽限期: 等待速度从负值拉回正值, 避免过零误判 */
+    if (now < loader_grace_end)
     {
         loader_stall_ms = 0.0f;
+        return 0;
+    }
 
-        if (loader_stall_total_ms > 0.0f)
+    /* ========== 正常态: 漏桶式卡弹检测 ========== */
+    const uint8_t stalling =
+        (fabsf(loader->measure.speed_aps) < LOADER_STALL_SPEED) &&
+        (fabsf(loader->motor_controller.speed_PID.Output) >= LOADER_STALL_OUT);
+
+    if (!stalling)
+    {
+        if (loader_stall_ms > 0.0f)
         {
-            loader_stall_total_ms -= 5.0f; /* 与 ShootTask 200Hz 对应 */
-            if (loader_stall_total_ms < 0.0f)
-                loader_stall_total_ms = 0.0f;
+            loader_stall_ms -= LOADER_STALL_DECAY_MS;
+            if (loader_stall_ms < 0.0f)
+                loader_stall_ms = 0.0f;
         }
 
-        loader_ok_ms += 5.0f;
-        if (loader_ok_ms >= LOADER_OK_RESET_MS)
+        if (fabsf(loader->measure.speed_aps) >= LOADER_STALL_SPEED)
         {
-            loader_retry_cnt   = 0;
-            loader_ok_ms       = 0.0f;
-            loader_cooldown_ms = LOADER_COOLDOWN_MS;
+            if (loader_stall_total_ms > 0.0f)
+            {
+                loader_stall_total_ms -= dt_ms;
+                if (loader_stall_total_ms < 0.0f)
+                    loader_stall_total_ms = 0.0f;
+            }
+
+            if (loader_stall_ms == 0.0f)
+            {
+                loader_ok_ms += dt_ms;
+                if (loader_ok_ms >= LOADER_OK_RESET_MS)
+                {
+                    loader_retry_cnt   = 0;
+                    loader_ok_ms       = 0.0f;
+                    loader_cooldown_ms = LOADER_COOLDOWN_MS;
+                }
+            }
         }
         return 0;
     }
 
-    /* 疑似卡住, 但还没到判定时间 */
+    /* 漏桶累计堵转时长, 过滤瞬时挤压同时不被单帧弹性回弹清零 */
     loader_ok_ms = 0.0f;
-    if (loader_stall_ms == 0.0f)
-    {
-        loader_stall_ms = now;
-        return 0;
-    }
-    if (now - loader_stall_ms < LOADER_STALL_MS)
+    loader_stall_ms += dt_ms;
+    if (loader_stall_ms < LOADER_STALL_MS)
         return 0;
 
     /* ========== 确认卡弹 ========== */
-    const float stall_duration = now - loader_stall_ms;
+    const float stall_duration = loader_stall_ms;
     loader_stall_ms = 0.0f;
     loader_retry_cnt++;
     loader_jam_count++;
@@ -254,8 +301,9 @@ static uint8_t LoaderJamHandler(void)
     loader_stall_total_ms += stall_duration;
     if (loader_stall_total_ms > LOADER_STALL_TOTAL_MAX)
     {
-        LOGERROR("[SHOOT] loader stall total %.0fms, FORCE STOP", loader_stall_total_ms);
+        LOGERROR("[SHOOT] loader stall total %dms, FORCE STOP", (int)loader_stall_total_ms);
         DJIMotorSetRef(loader, 0.0f);
+        DJIMotorRequestSpeedReset(loader, 0);
         DJIMotorStop(loader);
         loader_state          = LOADER_COOLDOWN;
         loader_cooldown_end   = now + 5000.0f;
@@ -274,18 +322,39 @@ static uint8_t LoaderJamHandler(void)
             loader_cooldown_ms = LOADER_COOLDOWN_MAX;
 
         DJIMotorSetRef(loader, 0.0f);
-        LOGWARNING("[SHOOT] loader cooldown %.0fms", loader_cooldown_ms);
+        DJIMotorRequestSpeedReset(loader, 0);
+        LOGWARNING("[SHOOT] loader cooldown %dms", (int)loader_cooldown_ms);
         return 1;
     }
 
-    /* ========== 反转退弹 ========== */
-    loader_state       = LOADER_REVERSING;
-    loader_reverse_end = now + LOADER_REVERSE_MS;
+    /* ========== 三级渐进式反转退弹 ========== */
+    float rev_ms;
+    if (loader_retry_cnt == 1)
+    {
+        loader_reverse_speed = -6000.0f;
+        rev_ms               = 160.0f;
+    }
+    else if (loader_retry_cnt == 2)
+    {
+        loader_reverse_speed = -8000.0f;
+        rev_ms               = 240.0f;
+    }
+    else
+    {
+        loader_reverse_speed = -9000.0f;
+        rev_ms               = 350.0f;
+    }
+
+    loader_state        = LOADER_REVERSING;
+    loader_reverse_end  = now + rev_ms;
+    loader_rev_stall_ms = 0.0f;
+    DJIMotorRequestSpeedReset(loader, 0);
     ShootMotorEnable(loader);
     DJIMotorOuterLoop(loader, SPEED_LOOP);
-    DJIMotorSetRef(loader, LOADER_REVERSE_SPEED);
-    LOGWARNING("[SHOOT] loader jam #%d, reversing (%d/%d)",
-               loader_jam_count, loader_retry_cnt, LOADER_RETRY_MAX);
+    DJIMotorSetRef(loader, loader_reverse_speed);
+    LOGWARNING("[SHOOT] loader jam #%d, reversing (%d/%d, %d aps x %d ms)",
+               (int)loader_jam_count, (int)loader_retry_cnt, LOADER_RETRY_MAX,
+               (int)loader_reverse_speed, (int)rev_ms);
     return 1;
 }
 
@@ -293,7 +362,7 @@ static uint8_t LoaderJamHandler(void)
 void ShootTask()
 {
     static float   fric_ref_ramp = 0.0f;
-    const float    FRIC_RAMP_STEP = 100.0f; /* 5ms 每周期步进 100 aps (= 20000 aps/s, 10000档 0.5s 起满) */
+    const float    FRIC_RAMP_STEP = 150.0f; /* 5ms 每周期步进 150 aps (= 30000 aps/s, 20000档 0.67s 起满) */
 
     SubGetMessage(shoot_sub, &shoot_cmd_recv);
 
@@ -306,9 +375,11 @@ void ShootTask()
         DJIMotorSetRef(friction_l, 0.0f);
         DJIMotorSetRef(friction_r, 0.0f);
         DJIMotorSetRef(loader, 0.0f);
-        loader_state    = LOADER_NORMAL;
-        loader_stall_ms = 0.0f;
-        fric_ref_ramp   = 0.0f;
+        loader_state        = LOADER_NORMAL;
+        loader_stall_ms     = 0.0f;
+        loader_rev_stall_ms = 0.0f;
+        loader_grace_end    = 0.0f;
+        fric_ref_ramp       = 0.0f;
         ShootUpdateFeedback();
         return;
     }
@@ -338,13 +409,13 @@ void ShootTask()
         switch (shoot_cmd_recv.bullet_speed)
         {
         case SMALL_AMU_15:
-            fric_target = 3000.0f;
+            fric_target = 10000.0f;
             break;
         case SMALL_AMU_18:
-            fric_target = 6000.0f;
+            fric_target = 15000.0f;
             break;
         case SMALL_AMU_30:
-            fric_target = 10000.0f;
+            fric_target = 20000.0f;
             break;
         default:
             fric_target = 2000.0f;
