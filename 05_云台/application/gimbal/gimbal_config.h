@@ -48,7 +48,7 @@
 #endif
 /* 保留原遥控每5ms的0.001度/摇杆计数，在CMD统一转换为rad。 */
 #define GIMBAL_REMOTE_DEG_PER_COUNT 0.001f
-#define GIMBAL_REMOTE_YAW_DEG_PER_COUNT (-0.0007f)
+#define GIMBAL_REMOTE_YAW_DEG_PER_COUNT (-0.0012f)
 #define GIMBAL_REMOTE_PITCH_DEG_PER_COUNT (-0.00075f)
 /* Final actuator output signs, NOT target-only motor_reverse_flag. */
 #define GIMBAL_YAW_OUTPUT_SIGN 1

@@ -392,7 +392,7 @@ void ChassisTask()
         break;
     case CHASSIS_FOLLOW_GIMBAL_YAW: // 跟随云台(移动中连续紧锁车头, 静止时滞回防抖)
     {
-        const float max_wz  = 1500.0f; /* 上限约 150°/s */
+        const float max_wz  = 2500.0f; /* 上限约 230°/s, 覆盖云台满杆 158°/s 旋转 */
         float err     = chassis_cmd_recv.offset_angle;
         float abs_err = fabsf(err);
         const int moving = (fabsf(chassis_cmd_recv.vx) > 100.0f) || (fabsf(chassis_cmd_recv.vy) > 100.0f);
@@ -401,7 +401,7 @@ void ChassisTask()
             /* 移动中四轮已克服静摩擦: 用 0.5° 小死区 + 连续高增益及时按住起步偏角 */
             follow_active = 0u;
             const float move_deadband = 0.5f;
-            const float move_kp       = 35.0f;
+            const float move_kp       = 55.0f;
             if (abs_err <= move_deadband)
             {
                 chassis_cmd_recv.wz = 0.0f;
@@ -418,7 +418,7 @@ void ChassisTask()
             /* 原地静止: 滞回死区 + 最小起步转速, 防死区边缘蹭轮抖动 */
             const float enter_deg = 3.5f;   /* 偏角超过 ±3.5° 启动跟随 */
             const float exit_deg  = 1.5f;   /* 追进 ±1.5° 立即停转并关闭四轮 */
-            const float kp        = 26.0f;  /* 26 × 30° = 780 -> 约 70.9°/s 跟随 */
+            const float kp        = 45.0f;  /* 45 × 30° = 1350 -> 约 125°/s 紧跟 */
             const float min_wz    = 160.0f; /* 约 9°/s 保底转速, 顺滑克服地面静摩擦进入停转区 */
             if (!follow_active)
             {
