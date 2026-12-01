@@ -49,7 +49,7 @@
 /* 保留原遥控每5ms的0.001度/摇杆计数，在CMD统一转换为rad。 */
 #define GIMBAL_REMOTE_DEG_PER_COUNT 0.001f
 #define GIMBAL_REMOTE_YAW_DEG_PER_COUNT (-0.0007f)
-#define GIMBAL_REMOTE_PITCH_DEG_PER_COUNT (-0.0005f)
+#define GIMBAL_REMOTE_PITCH_DEG_PER_COUNT (-0.00075f)
 /* Final actuator output signs, NOT target-only motor_reverse_flag. */
 #define GIMBAL_YAW_OUTPUT_SIGN 1
 #define GIMBAL_PITCH_OUTPUT_SIGN 1
@@ -117,12 +117,12 @@
 /* Pitch-only conservative oscillation test. Limits are reference planning
  * assumptions, not measured physical capability. Lower BRAKE means earlier
  * slowing, not less available braking torque. Kp remains 25. */
-#define GIMBAL_PITCH_SPEED_LIMIT_RAD_S (75.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_SPEED_LIMIT_RAD_S (90.0f * GIMBAL_RAD_PER_DEG)
 /* 720°/s²只缩短参考速度从0爬到上限的时间(到34.6°/s约48ms)，使速度误差更早
  * 建立、P项更早出力，即改善"反应"而不提高巡航速度。参考仍被制动上限
  * Bound()截断，MAX_SPEED/BRAKE未改，终端sqrt(2*a*d)曲线与落点精度不变。 */
-#define GIMBAL_PITCH_ACCEL_RAD_S2 (720.0f * GIMBAL_RAD_PER_DEG)
-#define GIMBAL_PITCH_BRAKE_RAD_S2 (180.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_ACCEL_RAD_S2 (900.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_BRAKE_RAD_S2 (450.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_PITCH_MOTION_LIMIT_ENABLE 1
 /* Signed canonical-pitch Nm: A*cos(pitch-zero)+B*sin(pitch-zero)，θ用IMU俯仰角(rad)。
  * 本平台实测负载近似"与角度无关的常值"，不是随sinθ增大的重力矩，所以只填A、B=0。
