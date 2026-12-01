@@ -82,6 +82,8 @@ void AutoAimBootUpdate(Gimbal_Ctrl_Cmd_s *command)
         holding = 0;
         command->yaw = rx.yaw;
         command->pitch = rx.pitch;
+        command->yaw_vel_ff = rx.yaw_vel;
+        command->pitch_vel_ff = rx.pitch_vel;
         command->gimbal_mode = GIMBAL_VISION_MODE;
         gimbal_auto_aim_state = AUTO_AIM_TRACKING;
     } else {

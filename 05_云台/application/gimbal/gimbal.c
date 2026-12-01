@@ -23,6 +23,7 @@ static uint8_t pose_seen;
 static float previous_yaw, continuous_yaw;
 /* Angle and speed feedback use rad and rad/s in the two PID cascades. */
 static float yaw_feedback, pitch_feedback, yaw_speed, pitch_speed;
+static float yaw_vel_ff_rad_s;
 static volatile uint32_t pose_tick;
 static const float mount[9] = GIMBAL_TO_IMU_ROTATION;
 static GimbalPitchAssist pitch_assist;
@@ -113,6 +114,13 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
         }
     }
 #endif
+    if (axis == &yaw_speed_axis) {
+        float yff = yaw_vel_ff_rad_s;
+        if (isfinite(yff)) {
+            ref_rad_s = fminf(fmaxf(ref_rad_s + yff, -GIMBAL_ANGLE_SPEED_LIMIT),
+                              GIMBAL_ANGLE_SPEED_LIMIT);
+        }
+    }
     float output = (pid->Kd == 0.0f && pid->DeadBand == 0.0f)
         ? GimbalSpeedPiStep(pi, measure_rad_s, ref_rad_s, dt_s) : NAN;
 
@@ -152,10 +160,16 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
         output += (ff_nm+compensation)/GIMBAL_PITCH_DM_NM_PER_COMMAND;
     } else if (axis == &yaw_speed_axis && isfinite(output)) {
         float bemf_ff = GIMBAL_YAW_BEMF_FF_PER_APS * yaw_motor->measure.speed_aps;
+        float fric_ff = GIMBAL_YAW_FRICTION_FF_COUNTS *
+                        tanhf(ref_rad_s / GIMBAL_YAW_FRICTION_VEL_RAD_S);
+        float total_ff = 0.0f;
         if (isfinite(bemf_ff)) {
-            bemf_ff = fminf(fmaxf(bemf_ff, -GIMBAL_YAW_BEMF_FF_MAX), GIMBAL_YAW_BEMF_FF_MAX);
-            output = fminf(fmaxf(output + bemf_ff, -GIMBAL_OUTPUT_LIMIT), GIMBAL_OUTPUT_LIMIT);
+            total_ff += fminf(fmaxf(bemf_ff, -GIMBAL_YAW_BEMF_FF_MAX), GIMBAL_YAW_BEMF_FF_MAX);
         }
+        if (isfinite(fric_ff)) {
+            total_ff += fric_ff;
+        }
+        output = fminf(fmaxf(output + total_ff, -GIMBAL_OUTPUT_LIMIT), GIMBAL_OUTPUT_LIMIT);
     }
     return output;
 }
@@ -385,7 +399,7 @@ void GimbalTask(void)
          * Pitch uses IMU absolute horizontal zero [-30.5°, +30.5°]. */
         float yaw_err=GimbalWrapRad(command.yaw-s.pose.yaw);
         const float max_yaw_err=((command.gimbal_mode==GIMBAL_VISION_MODE)
-            ? GIMBAL_VISION_MAX_ERROR_DEG
+            ? GIMBAL_YAW_VISION_MAX_ERROR_DEG
             : GIMBAL_YAW_REMOTE_MAX_ERROR_DEG)*GIMBAL_RAD_PER_DEG;
         yaw_err=fminf(fmaxf(yaw_err,-max_yaw_err),max_yaw_err);
         float pitch_imu_deg=s.pose.pitch/GIMBAL_RAD_PER_DEG;
@@ -400,6 +414,13 @@ void GimbalTask(void)
 /* [USB_SP 修改 08 开始] IMU统一rad/rad/s双环、连续yaw、安装转换、启动相对机械包络、运动门控和驱动故障恢复。 */
     uint32_t mask=__get_PRIMASK();__disable_irq();
     if (enabled) {
+        if (command.gimbal_mode == GIMBAL_VISION_MODE && isfinite(command.yaw_vel_ff)) {
+            float yff = GIMBAL_YAW_VISION_VEL_FF_GAIN * command.yaw_vel_ff;
+            yaw_vel_ff_rad_s = fminf(fmaxf(yff, -GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S),
+                                     GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S);
+        } else {
+            yaw_vel_ff_rad_s = 0.0f;
+        }
         DJIMotorSetRef(yaw_motor,yaw_ref);DM4310PitchSetRef(pitch_motor,pitch_ref);
 #if GIMBAL_TRACKING_SPEED_PI_ENABLE
         if (!was_enabled) {
@@ -415,7 +436,7 @@ void GimbalTask(void)
         }
 #endif
         DJIMotorEnable(yaw_motor);DM4310PitchEnable(pitch_motor);
-    } else {DJIMotorStop(yaw_motor);DM4310PitchStop(pitch_motor);}
+    } else {yaw_vel_ff_rad_s=0.0f;DJIMotorStop(yaw_motor);DM4310PitchStop(pitch_motor);}
 #if GIMBAL_TRACKING_SPEED_PI_ENABLE
     was_enabled = enabled != 0;
     previous_mode = command.gimbal_mode;

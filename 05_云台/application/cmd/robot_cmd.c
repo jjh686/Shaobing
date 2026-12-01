@@ -73,6 +73,8 @@ static void HoldCurrent(const GimbalState *s)
 {
     command.yaw = s->yaw_continuous;
     command.pitch = s->pose.pitch;
+    command.yaw_vel_ff = 0.0f;
+    command.pitch_vel_ff = 0.0f;
 }
 
 static void ApplyRemoteTarget(const FS_RC_ctrl_t *rc, const GimbalState *s, float dt_scale, uint8_t sc)
@@ -167,6 +169,10 @@ void RobotCMDTask(void)
 
     uint8_t source = 0;
     command.gimbal_mode = GIMBAL_ZERO_FORCE;
+    command.yaw_vel_ff = 0.0f;
+    command.pitch_vel_ff = 0.0f;
+    static uint32_t last_vision_active_tick = 0;
+    static uint8_t has_vision_hold = 0;
 
     if (!online || sc_up)
     {
@@ -227,16 +233,36 @@ void RobotCMDTask(void)
                 source = 2;
                 command.yaw = rx.yaw;
                 command.pitch = rx.pitch;
+                command.yaw_vel_ff = rx.yaw_vel;
+                command.pitch_vel_ff = rx.pitch_vel;
+                command.gimbal_mode = GIMBAL_VISION_MODE;
+                last_vision_active_tick = now;
+                has_vision_hold = 1;
+            }
+            else if (GIMBAL_VISION_ENABLE && fresh && has_vision_hold &&
+                     previous_source == 2 &&
+                     (uint32_t)(now - last_vision_active_tick) <= VISION_TARGET_HOLD_MS)
+            {
+                /* 视觉单帧闪断(<80ms): 维持上次目标角与 VISION 模式, 速度前馈归零,
+                 * 避免立即切 GYRO 导致 Yaw 速度环积分清零并引发顿挫。 */
+                source = 2;
+                command.yaw_vel_ff = 0.0f;
+                command.pitch_vel_ff = 0.0f;
                 command.gimbal_mode = GIMBAL_VISION_MODE;
             }
             else
             {
                 /* 视觉无目标或离线: 锁在当前姿态保持, 不掉落 */
+                has_vision_hold = 0;
                 source = 3;
                 if (previous_source != 3)
                     HoldCurrent(&state);
                 command.gimbal_mode = GIMBAL_GYRO_MODE;
             }
+        }
+        else
+        {
+            has_vision_hold = 0;
         }
         shoot.shoot_mode = SHOOT_ON;
         shoot.friction_mode = FRICTION_OFF;
