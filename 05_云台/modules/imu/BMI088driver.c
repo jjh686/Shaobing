@@ -119,7 +119,7 @@ uint8_t BMI088Init(SPI_HandleTypeDef *bmi088_SPI, uint8_t calibrate)
 void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
 {
     static float startTime;
-    static uint16_t CaliTimes = 6000;
+    static uint16_t CaliTimes = 2000;
     uint8_t buf[8] = {0, 0, 0, 0, 0, 0};
     int16_t bmi088_raw_temp;
     float gyroMax[3], gyroMin[3];
@@ -202,7 +202,7 @@ void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
             gNormDiff = gNormMax - gNormMin;
             for (uint8_t j = 0; j < 3; ++j)
                 gyroDiff[j] = gyroMax[j] - gyroMin[j];
-            if (gNormDiff > 0.5f ||
+            if (gNormDiff > 1.0f ||
                 gyroDiff[0] > 0.15f ||
                 gyroDiff[1] > 0.15f ||
                 gyroDiff[2] > 0.15f)
@@ -225,14 +225,14 @@ void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
         bmi088->TempWhenCali = bmi088_raw_temp * BMI088_TEMP_FACTOR + BMI088_TEMP_OFFSET;
 
         caliCount++;
-    } while (gNormDiff > 0.5f ||
+    } while (gNormDiff > 1.0f ||
              fabsf(bmi088->gNorm - 9.8f) > 0.5f ||
              gyroDiff[0] > 0.15f ||
              gyroDiff[1] > 0.15f ||
              gyroDiff[2] > 0.15f ||
-             fabsf(bmi088->GyroOffset[0]) > 0.01f ||
-             fabsf(bmi088->GyroOffset[1]) > 0.01f ||
-             fabsf(bmi088->GyroOffset[2]) > 0.01f);
+             fabsf(bmi088->GyroOffset[0]) > 0.05f ||
+             fabsf(bmi088->GyroOffset[1]) > 0.05f ||
+             fabsf(bmi088->GyroOffset[2]) > 0.05f);
 
     bmi088->AccelScale = 9.81f / bmi088->gNorm;
 }
