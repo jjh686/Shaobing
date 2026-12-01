@@ -143,8 +143,8 @@
  * 结论：本平台只保留常值 A=-0.45，B=0。低角度残余的0.3交由积分承担（积分上限
  * 0.6，实测未饱和），宁可欠补也不引入随角度变化的力矩。
  * 改完必须重新上电，让积分从0建立。 */
-#define GIMBAL_PITCH_GRAVITY_COS_NM (-0.22f)
-#define GIMBAL_PITCH_GRAVITY_SIN_NM 1.00f
+#define GIMBAL_PITCH_GRAVITY_COS_NM (-0.14f)
+#define GIMBAL_PITCH_GRAVITY_SIN_NM 0.99f
 #define GIMBAL_PITCH_GRAVITY_ZERO_RAD 0.0f
 #define GIMBAL_PITCH_GRAVITY_RAMP_NM_S 5.0f
 /* Optional finite breakaway assistance, independently measured per direction.
