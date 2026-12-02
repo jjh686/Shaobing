@@ -269,9 +269,13 @@ void ChassisCommPortCommand(Chassis_Ctrl_Cmd_s *command, int motors_online)
             command->chassis_mode = CHASSIS_ROTATE;
             command->wz = (float)spin_dir;
         } else {
-            /* SC 中档: 底盘跟随云台旋转 */
+            /* SC 中档: 底盘跟随云台旋转 + CH4(rocker_l_) 摇杆角速度前馈 */
             command->chassis_mode = CHASSIS_FOLLOW_GIMBAL_YAW;
-            command->wz = 0.0f;
+            int16_t ch_yaw = remote.sample.axes[3]; /* CH4 rocker_l_ */
+            if (ch_yaw > -20 && ch_yaw < 20) ch_yaw = 0;
+            /* 云台遥控角速度 = -0.24 * ch_yaw (°/s, CCW正); 实测 1°/s ≈ 18.15 cmd_wz;
+             * 乘 0.85 保守前馈系数与 CHASSIS_COMM_WZ_SIGN(-1), 拨杆即同步起转、松杆即归零 */
+            command->wz = (-0.24f * (float)ch_yaw) * 18.15f * 0.85f * CHASSIS_COMM_WZ_SIGN;
         }
         return;
     }

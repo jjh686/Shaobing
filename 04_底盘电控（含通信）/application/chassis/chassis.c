@@ -30,7 +30,7 @@
 #define HALF_TRACK_WIDTH (TRACK_WIDTH / 2.0f)   // 半轮距
 #define PERIMETER_WHEEL (RADIUS_WHEEL * 2 * PI) // 轮子周长
 /* 分离加速/减速斜坡: 起步加速限在全向轮地面抓地力内(约1.0m/s²)防挠胎甩尾, 松杆减速保持干脆 */
-#define VT_ACCEL_SLEW_APS_PER_S 18000.0f // 200Hz 下每周期 90 aps
+#define VT_ACCEL_SLEW_APS_PER_S 26000.0f // 200Hz 下每周期 130 aps
 #define VT_DECEL_SLEW_APS_PER_S 45000.0f // 200Hz 下每周期 225 aps
 
 
@@ -390,35 +390,37 @@ void ChassisTask()
     case CHASSIS_NO_FOLLOW: // 底盘维持全向机动,wz由cmd层决定(手动为0,自动导航为vision_recv_data->wz)
         // chassis_cmd_recv.wz = 0;
         break;
-    case CHASSIS_FOLLOW_GIMBAL_YAW: // 跟随云台(移动中连续紧锁车头, 静止时滞回防抖)
+    case CHASSIS_FOLLOW_GIMBAL_YAW: // 跟随云台(移动/转杆中前馈+高增益实时紧锁, 静止时滞回防抖)
     {
-        const float max_wz  = 2500.0f; /* 上限约 230°/s, 覆盖云台满杆 158°/s 旋转 */
+        const float max_wz  = 4000.0f; /* 实测 1°/s ≈ 18.15 cmd_wz -> 上限约 220°/s, 覆盖满杆 158°/s 云台 */
+        const float ff_wz   = chassis_cmd_recv.wz; /* 来自 Yaw 摇杆的 85% 速度前馈, 松杆为 0 */
         float err     = chassis_cmd_recv.offset_angle;
         float abs_err = fabsf(err);
-        const int moving = (fabsf(chassis_cmd_recv.vx) > 100.0f) || (fabsf(chassis_cmd_recv.vy) > 100.0f);
-        if (moving)
+        const int moving      = (fabsf(chassis_cmd_recv.vx) > 100.0f) || (fabsf(chassis_cmd_recv.vy) > 100.0f);
+        const int yaw_turning = (fabsf(ff_wz) > 10.0f);
+        if (moving || yaw_turning)
         {
-            /* 移动中四轮已克服静摩擦: 用 0.5° 小死区 + 连续高增益及时按住起步偏角 */
+            /* 移动或正在拨动云台 Yaw 杆: 绕过静止滞回, 用 0.5° 小死区 + 高增益 + 摇杆前馈实时紧跟 */
             follow_active = 0u;
             const float move_deadband = 0.5f;
-            const float move_kp       = 55.0f;
-            if (abs_err <= move_deadband)
-            {
-                chassis_cmd_recv.wz = 0.0f;
-            }
-            else
+            const float move_kp       = 100.0f;
+            float fb_wz = 0.0f;
+            if (abs_err > move_deadband)
             {
                 float wz_mag = move_kp * (abs_err - move_deadband);
-                if (wz_mag > max_wz) wz_mag = max_wz;
-                chassis_cmd_recv.wz = CHASSIS_COMM_WZ_SIGN * ((err > 0.0f) ? wz_mag : -wz_mag);
+                fb_wz = CHASSIS_COMM_WZ_SIGN * ((err > 0.0f) ? wz_mag : -wz_mag);
             }
+            float total_wz = ff_wz + fb_wz;
+            if (total_wz >  max_wz) total_wz =  max_wz;
+            if (total_wz < -max_wz) total_wz = -max_wz;
+            chassis_cmd_recv.wz = total_wz;
         }
         else
         {
-            /* 原地静止: 滞回死区 + 最小起步转速, 防死区边缘蹭轮抖动 */
-            const float enter_deg = 3.5f;   /* 偏角超过 ±3.5° 启动跟随 */
-            const float exit_deg  = 1.5f;   /* 追进 ±1.5° 立即停转并关闭四轮 */
-            const float kp        = 45.0f;  /* 45 × 30° = 1350 -> 约 125°/s 紧跟 */
+            /* 原地松杆静止: 滞回死区 + 最小起步转速, 防死区边缘蹭轮抖动 */
+            const float enter_deg = 3.0f;   /* 偏角超过 ±3.0° 启动跟随 */
+            const float exit_deg  = 1.2f;   /* 追进 ±1.2° 立即停转并关闭四轮 */
+            const float kp        = 90.0f;  /* 90 × 10° = 900 -> 约 50°/s 干脆归正 */
             const float min_wz    = 160.0f; /* 约 9°/s 保底转速, 顺滑克服地面静摩擦进入停转区 */
             if (!follow_active)
             {
