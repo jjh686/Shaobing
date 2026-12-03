@@ -1,6 +1,8 @@
 #include "target.hpp"
 
+#include <algorithm>
 #include <numeric>
+#include <utility>
 
 #include "tools/logger.hpp"
 #include "tools/math_tools.hpp"
@@ -135,7 +137,30 @@ void Target::predict(double dt)
   ekf_.predict(F, Q, f);
 }
 
-void Target::update(const Armor & armor)
+bool Target::update(const Armor & armor)
+{
+  if (armor_num_ < 1 || ekf_.x.size() != 11 || ekf_.P.rows() != 11 || ekf_.P.cols() != 11 ||
+      !ekf_.x.allFinite() || !ekf_.P.allFinite() || !armor.xyz_in_world.allFinite() ||
+      !armor.ypd_in_world.allFinite() || !armor.ypr_in_world.allFinite())
+    return false;
+
+  // A bad association/PnP sample must not poison the predicted state and force
+  // a full target reinitialization. Roll back covariance, filter diagnostics,
+  // and association metadata together; the tracker treats rejection as a miss.
+  Target candidate = *this;
+  candidate.update_candidate(armor);
+  if (!candidate.ekf_.x.allFinite() || !candidate.ekf_.P.allFinite() || candidate.diverged()) {
+    tools::logger()->debug(
+      "[Target] Rejected observation: id={}, r1={:.3f}, r2={:.3f}; keeping prediction",
+      candidate.last_id, candidate.ekf_.x[8], candidate.ekf_.x[8] + candidate.ekf_.x[9]);
+    return false;
+  }
+
+  *this = std::move(candidate);
+  return true;
+}
+
+void Target::update_candidate(const Armor & armor)
 {
   // 装甲板匹配
   int id;
@@ -155,8 +180,9 @@ void Target::update(const Armor & armor)
       return ypd1[2] < ypd2[2];
     });
 
-  // 取前3个distance最小的装甲板
-  for (int i = 0; i < 3; i++) {
+  // Balance robots have only two armors; never index a third candidate.
+  const auto candidate_count = std::min<std::size_t>(3, xyza_i_list.size());
+  for (std::size_t i = 0; i < candidate_count; i++) {
     const auto & xyza = xyza_i_list[i].first;
     Eigen::Vector3d ypd = tools::xyz2ypd(xyza.head(3));
     auto angle_error = std::abs(tools::limit_rad(armor.ypr_in_world[0] - xyza[3])) +
@@ -240,6 +266,9 @@ std::vector<Eigen::Vector4d> Target::armor_xyza_list() const
 
 bool Target::diverged() const
 {
+  if (ekf_.x.size() != 11 || ekf_.P.rows() != 11 || ekf_.P.cols() != 11 ||
+      !ekf_.x.allFinite() || !ekf_.P.allFinite())
+    return true;
   auto r_ok = ekf_.x[8] > 0.05 && ekf_.x[8] < 0.5;
   auto l_ok = ekf_.x[8] + ekf_.x[9] > 0.05 && ekf_.x[8] + ekf_.x[9] < 0.5;
 

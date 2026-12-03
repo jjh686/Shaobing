@@ -83,6 +83,15 @@ add_executable(dm_test tests/dm_test.cpp)
 add_executable(minimum_vision_system tests/minimum_vision_system.cpp)
 
 target_link_libraries(auto_aim_test ${OpenCV_LIBS} fmt::fmt yaml-cpp tools io auto_aim)
+# Solved-observation regression: real tracker/target/EKF, no camera or USB.
+add_executable(target_update_test
+  tests/target_update_test.cpp
+  tasks/auto_aim/armor.cpp tasks/auto_aim/target.cpp tasks/auto_aim/tracker.cpp
+  tools/extended_kalman_filter.cpp tools/math_tools.cpp)
+target_compile_definitions(target_update_test PRIVATE _GLIBCXX_ASSERTIONS)
+target_compile_options(target_update_test PRIVATE -fsanitize=undefined -fno-sanitize-recover=all)
+target_link_options(target_update_test PRIVATE -fsanitize=undefined -fno-sanitize-recover=all)
+target_link_libraries(target_update_test ${OpenCV_LIBS} fmt::fmt yaml-cpp spdlog::spdlog openvino::runtime)
 # Decision-mode arbitration unit test (no ROS, no camera, no USB).
 add_executable(decision_mode_test tests/decision_mode_test.cpp)
 target_include_directories(decision_mode_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

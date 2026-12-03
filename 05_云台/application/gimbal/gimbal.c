@@ -24,6 +24,13 @@ static float previous_yaw, continuous_yaw;
 /* Angle and speed feedback use rad and rad/s in the two PID cascades. */
 static float yaw_feedback, pitch_feedback, yaw_speed, pitch_speed;
 static float yaw_vel_ff_rad_s;
+/* Published by the command task and sampled with pitch feedback under the
+ * existing IRQ mask. PI state remains owned exclusively by the motor task. */
+typedef struct {
+    uint8_t active;
+    float target_rad, velocity_rad_s;
+} PitchVisionReference;
+static PitchVisionReference pitch_vision_reference;
 static volatile uint32_t pose_tick;
 static const float mount[9] = GIMBAL_TO_IMU_ROTATION;
 static GimbalPitchAssist pitch_assist;
@@ -100,16 +107,29 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
     float mechanical_deg = *axis->mechanical_angle - *axis->startup_angle;
-    float pitch_imu_deg = pitch_feedback / GIMBAL_RAD_PER_DEG;
+    float pitch_pose_rad = pitch_feedback;
+    float pitch_imu_deg = pitch_pose_rad / GIMBAL_RAD_PER_DEG;
+    PitchVisionReference vision = pitch_vision_reference;
     __set_PRIMASK(mask);
 #if GIMBAL_PITCH_MOTION_LIMIT_ENABLE
     if (axis == &pitch_speed_axis) {
         float pitch_err_rad = pitch_motor->motor_controller.angle_PID.Err;
         ref_rad_s = GimbalPitchSpeedReference(&pitch_assist, ref_rad_s,
             pitch_err_rad, pitch_imu_deg, dt_s);
-        /* 静止小误差(±0.50°, <2°/s)冻结积分，消除到位后静摩擦下积分爬升引发的突然点头 */
-        if (fabsf(pitch_err_rad) < (0.50f * GIMBAL_RAD_PER_DEG) &&
-            fabsf(measure_rad_s) < (2.0f * GIMBAL_RAD_PER_DEG)) {
+        /* Manual/HOLD retain the commissioned small-error freeze. In vision,
+         * a slow motor alone does not mean it has reached a moving target:
+         * retain integration until the ORIGINAL target is inside the existing
+         * angle deadband and the target itself is nearly stationary. */
+        int settled = fabsf(pitch_err_rad) < (0.50f * GIMBAL_RAD_PER_DEG) &&
+                      fabsf(measure_rad_s) < (2.0f * GIMBAL_RAD_PER_DEG);
+        if (vision.active) {
+            float target_error = GimbalWrapRad(vision.target_rad - pitch_pose_rad);
+            settled = isfinite(target_error) && isfinite(vision.velocity_rad_s) &&
+                fabsf(target_error) <= pitch_motor->motor_controller.angle_PID.DeadBand &&
+                fabsf(vision.velocity_rad_s) <= GIMBAL_PITCH_VISION_STILL_RAD_S &&
+                fabsf(measure_rad_s) < (2.0f * GIMBAL_RAD_PER_DEG);
+        }
+        if (settled) {
             pi->config.ki = 0.0f;
         }
     }
@@ -413,6 +433,9 @@ void GimbalTask(void)
     }
 /* [USB_SP 修改 08 开始] IMU统一rad/rad/s双环、连续yaw、安装转换、启动相对机械包络、运动门控和驱动故障恢复。 */
     uint32_t mask=__get_PRIMASK();__disable_irq();
+    pitch_vision_reference.active = enabled && command.gimbal_mode == GIMBAL_VISION_MODE;
+    pitch_vision_reference.target_rad = command.pitch;
+    pitch_vision_reference.velocity_rad_s = command.pitch_vel_ff;
     if (enabled) {
         if (command.gimbal_mode == GIMBAL_VISION_MODE && isfinite(command.yaw_vel_ff)) {
             float yff = GIMBAL_YAW_VISION_VEL_FF_GAIN * command.yaw_vel_ff;

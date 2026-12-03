@@ -31,7 +31,8 @@ public:
 
   void predict(std::chrono::steady_clock::time_point t);
   void predict(double dt);
-  void update(const Armor & armor);
+  // Commit an observation only if the resulting estimate remains physically valid.
+  bool update(const Armor & armor);
 
   Eigen::VectorXd ekf_x() const;
   const tools::ExtendedKalmanFilter & ekf() const;
@@ -46,7 +47,7 @@ public:
   bool checkinit();
 
 private:
-  int armor_num_;
+  int armor_num_ = 0;
   int switch_count_;
   int update_count_;
 
@@ -55,6 +56,7 @@ private:
   tools::ExtendedKalmanFilter ekf_;
   std::chrono::steady_clock::time_point t_;
 
+  void update_candidate(const Armor & armor);
   void update_ypda(const Armor & armor, int id);  // yaw pitch distance angle
 
   Eigen::Vector3d h_armor_xyz(const Eigen::VectorXd & x, int id) const;

@@ -210,13 +210,21 @@ static void TestTotalTorqueEnvelope(void)
     for (int edge=-1; edge<=1; edge+=2) {
         for (int reverse=0; reverse<=1; ++reverse) {
             DM4310PitchInstance *m=Fixture(); Feedback(1,0);
-            m->measure.total_angle=m->startup_angle+(edge > 0 ? GIMBAL_PITCH_MAX_DEG : GIMBAL_PITCH_MIN_DEG);
+            float limit=edge > 0 ? GIMBAL_PITCH_MAX_DEG : GIMBAL_PITCH_MIN_DEG;
+            /* Current protection uses IMU absolute pitch, with 3 degrees of
+             * support margin. Startup encoder position is diagnostic only. */
+            m->measure.total_angle=m->startup_angle+1000.0f*(float)edge;
+            pose_angle=limit*GIMBAL_RAD_PER_DEG;
             float effort=100.0f*(float)edge, ff=1200.0f*(float)edge;
             DM4310PitchBindSpeedController(m,Hook,NULL,&effort);
             m->motor_controller.current_feedforward_ptr=&ff;
             m->motor_settings.feedforward_flag=CURRENT_FEEDFORWARD;
             m->motor_settings.feedback_reverse_flag=reverse ? FEEDBACK_DIRECTION_REVERSE : FEEDBACK_DIRECTION_NORMAL;
             DM4310PitchSetRef(m,0.1f); DM4310PitchEnable(m); DM4310PitchControl();
+            assert(!(m->last_gate_flags & DM_PITCH_GATE_ENVELOPE));
+            assert(fabsf(m->last_torque_nm)>0.1f && !m->fault_latched);
+            pose_angle=(limit+3.1f*(float)edge)*GIMBAL_RAD_PER_DEG;
+            DM4310PitchControl();
             assert(m->last_gate_flags & DM_PITCH_GATE_ENVELOPE);
             assert(fabsf(m->last_torque_nm) < 1e-7f && !m->fault_latched);
             effort=-2000.0f*(float)edge; /* Inward net effort, with FF still enabled. */
@@ -227,10 +235,10 @@ static void TestTotalTorqueEnvelope(void)
         }
     }
     DM4310PitchInstance *m=Fixture(); Feedback(1,0);
-    m->measure.total_angle=m->startup_angle+GIMBAL_PITCH_HARD_MAX_DEG+0.1f;
+    pose_angle=NAN;
     DM4310PitchSetRef(m,-0.1f); DM4310PitchEnable(m); DM4310PitchControl();
     assert(m->fault_latched && m->last_torque_nm == 0);
-    assert(m->fault_reason_flags & DM_PITCH_GATE_HARD_LIMIT);
+    assert(m->fault_reason_flags & DM_PITCH_GATE_INVALID);
     assert(!DM4310PitchClearFault(m));
 }
 

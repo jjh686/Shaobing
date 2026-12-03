@@ -290,6 +290,7 @@ bool Tracker::update_target(std::list<Armor> & armors, std::chrono::steady_clock
 
   if (found_count == 0) return false;
 
+  bool accepted = false;
   for (auto & armor : armors) {
     if (
       armor.name != target_.name || armor.type != target_.armor_type
@@ -299,10 +300,10 @@ bool Tracker::update_target(std::list<Armor> & armors, std::chrono::steady_clock
 
     solver_.solve(armor);
 
-    target_.update(armor);
+    accepted = target_.update(armor) || accepted;
   }
 
-  return true;
+  return accepted;
 }
 
 }  // namespace auto_aim

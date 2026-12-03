@@ -2,6 +2,24 @@
 # 桌面实际入口：编译、模型和运行输出均使用当前视觉工程。
 set -euo pipefail
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# Desktop launchers do not inherit the terminal's ROS library search paths.
+# Load the same ROS installation selected by this build before running it.
+ros_setup=""
+if [[ -f "$project_dir/build/CMakeCache.txt" ]]; then
+    ros_cmake_dir="$(sed -n 's/^rclcpp_DIR:PATH=//p' "$project_dir/build/CMakeCache.txt")"
+    if [[ "$ros_cmake_dir" == */share/rclcpp/cmake ]]; then
+        ros_setup="${ros_cmake_dir%/share/rclcpp/cmake}/setup.bash"
+    fi
+fi
+if [[ ! -r "$ros_setup" && -n "${ROS_DISTRO:-}" ]]; then
+    ros_setup="/opt/ros/$ROS_DISTRO/setup.bash"
+fi
+if [[ -r "$ros_setup" ]]; then
+    # ROS setup scripts reference optional unset environment variables.
+    set +u
+    source "$ros_setup"
+    set -u
+fi
 runtime_dir="$project_dir/build/runtime"
 mkdir -p "$runtime_dir/logs"
 cd -- "$runtime_dir"

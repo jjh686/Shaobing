@@ -116,6 +116,9 @@
  * 代价是最坏退饱和从约2秒变为约4秒(原3000时为约10秒)；但前馈接管重力后，
  * 正常跟踪时积分很小，只有被卡住/顶住才会攒满，实际远小于4秒。只改容量不改Ki。 */
 #define GIMBAL_PITCH_SPEED_I_LIMIT 1600.0f
+/* Only classify a visual target as stationary below this speed. This controls
+ * integral freezing; it does not add filtering, delay or velocity feedforward. */
+#define GIMBAL_PITCH_VISION_STILL_RAD_S (0.5f * GIMBAL_RAD_PER_DEG)
 /* Pitch-only conservative oscillation test. Limits are reference planning
  * assumptions, not measured physical capability. Lower BRAKE means earlier
  * slowing, not less available braking torque. Kp remains 25. */

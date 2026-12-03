@@ -220,6 +220,7 @@ static void Prepare(void)
     yaw_stub.feedback_seen = pitch_stub.feedback_seen = 1;
     yaw_stub.last_feedback_tick = pitch_stub.last_feedback_tick = clock_ms;
     yaw_stub.measure.total_angle = yaw_stub.startup_angle = 100.0f;
+    yaw_stub.measure.speed_aps = 0.0f;
     pitch_stub.measure.total_angle = pitch_stub.startup_angle = 100.0f;
     pitch_stub.measure.state = 1;
     yaw_stub.fault_latched = pitch_stub.fault_latched = 0;
@@ -229,13 +230,15 @@ static void Prepare(void)
     GimbalTask(); /* Establish the application's disabled state. */
     ApplyReset(&yaw_stub, 0);
     ApplyReset(&pitch_stub, 0);
+    PIDClear(&yaw_stub.motor_controller.angle_PID);
+    PIDClear(&pitch_stub.motor_controller.angle_PID);
     for (unsigned i = 0; i < 2; ++i) {
         reset_calls[i] = 0;
         stop_calls[i] = enable_calls[i] = 0;
     }
     yaw_speed_axis.pose_to_encoder_sign = pitch_speed_axis.pose_to_encoder_sign = 1.0f;
 }
-static void BindingsAndOriginalGains(void)
+static void BindingsAndConfiguredGains(void)
 {
     CHECK(init_count == 2);
     CHECK(configs[0].can_init_config.can_handle == &hcan1);
@@ -249,19 +252,20 @@ static void BindingsAndOriginalGains(void)
     CHECK(configs[1].can_init_config.tx_id == 2);
     CHECK(yaw_stub.speed_controller.context == &yaw_speed_axis);
     CHECK(pitch_stub.speed_controller.context == &pitch_speed_axis);
-    CHECK(yaw_speed_axis.pi.config.reset_i_on_ref_reversal == 1);
-    CHECK(pitch_speed_axis.pi.config.reset_i_on_ref_reversal == 0);
+    CHECK(yaw_speed_axis.pi.config.reset_i_on_ref_reversal == 0);
+    CHECK(pitch_speed_axis.pi.config.reset_i_on_ref_reversal == 1);
     Near(yaw_speed_axis.pi.config.reversal_ref_min_rad_s, GIMBAL_YAW_ANGLE_KP * GIMBAL_YAW_ANGLE_DEADBAND_RAD, 1e-7f);
     Near(yaw_speed_axis.pi.config.max_dt_s, 0.03f, 1e-7f);
-    /* Keep yaw's commissioned override; pitch has one authoritative gain. */
-    Near(yaw_stub.motor_controller.angle_PID.Kp, 200.0f, 1e-7f);
-    Near(pitch_stub.motor_controller.angle_PID.Kp, 25.0f, 1e-7f);
-    Near(yaw_speed_axis.pi.config.kp, 200.0f, 1e-7f);
-    Near(pitch_speed_axis.pi.config.kp, 900.0f, 1e-7f);
-    Near(yaw_speed_axis.pi.config.ki, 420.0f, 1e-7f);
-    Near(pitch_speed_axis.pi.config.ki, 500.0f, 1e-7f);
-    Near(yaw_speed_axis.pi.config.i_limit, 6000.0f, 1e-7f);
-    Near(pitch_speed_axis.pi.config.i_limit, 1200.0f, 1e-7f);
+    /* Both axes use the commissioned configuration, without hidden overrides. */
+    Near(yaw_stub.motor_controller.angle_PID.Kp, GIMBAL_YAW_ANGLE_KP, 1e-7f);
+    Near(pitch_stub.motor_controller.angle_PID.Kp, GIMBAL_PITCH_ANGLE_KP, 1e-7f);
+    Near(pitch_stub.motor_controller.angle_PID.DeadBand, 0.15f*GIMBAL_RAD_PER_DEG, 1e-7f);
+    Near(yaw_speed_axis.pi.config.kp, GIMBAL_YAW_SPEED_KP, 1e-7f);
+    Near(pitch_speed_axis.pi.config.kp, GIMBAL_PITCH_SPEED_KP, 1e-7f);
+    Near(yaw_speed_axis.pi.config.ki, GIMBAL_YAW_SPEED_KI, 1e-7f);
+    Near(pitch_speed_axis.pi.config.ki, GIMBAL_PITCH_SPEED_KI, 1e-7f);
+    Near(yaw_speed_axis.pi.config.i_limit, GIMBAL_YAW_SPEED_I_LIMIT, 1e-7f);
+    Near(pitch_speed_axis.pi.config.i_limit, GIMBAL_PITCH_SPEED_I_LIMIT, 1e-7f);
     CHECK(yaw_stub.motor_settings.angle_feedback_source == OTHER_FEED);
     CHECK(yaw_stub.motor_settings.speed_feedback_source == OTHER_FEED);
     CHECK(pitch_stub.motor_settings.angle_feedback_source == OTHER_FEED);
@@ -313,8 +317,8 @@ static void PitchFeedbackKeepsRadianConvention(void)
     GimbalTask();
     Near(pitch_stub.motor_controller.pid_ref, 0.15f, 1e-6f);
     CHECK(pitch_stub.stop_flag == MOTOR_ENABLED);
-    /* The mechanical envelope is in startup-relative degrees, independent of
-     * the IMU's absolute radian feedback and of DM's wire encoding. */
+    /* Encoder diagnostics remain startup-relative; pitch travel constraints
+     * now use IMU absolute horizontal angle instead. */
     pitch_stub.measure.total_angle = pitch_stub.startup_angle + 3.0f;
     GimbalState result;
     GimbalGetState(&result);
@@ -408,31 +412,34 @@ static void DwtAndDiagnosticMirror(void)
     Prepare();
     PIDInstance *pid = &yaw_stub.motor_controller.speed_PID;
     next_dt_s = 0.007f;
-    Near(Step(&yaw_stub, 0.1f, 0.4f), 60.882f, 1e-4f);
+    const float initial_i = GIMBAL_YAW_SPEED_KI*0.3f*next_dt_s;
+    Near(Step(&yaw_stub, 0.1f, 0.4f), GIMBAL_YAW_SPEED_KP*0.3f+initial_i, 0.001f);
     CHECK(last_dwt_counter == &pid->DWT_CNT);
     Near(pid->dt, 0.007f, 1e-7f);
     Near(pid->Measure, 0.1f, 1e-6f); Near(pid->Ref, 0.4f, 1e-6f);
-    Near(pid->Err, 0.3f, 1e-6f); Near(pid->Pout, 60.0f, 1e-4f);
-    Near(pid->Iout, 0.882f, 1e-4f); Near(pid->ITerm, 0.882f, 1e-4f);
-    Near(pid->Output, 60.882f, 1e-4f);
+    Near(pid->Err, 0.3f, 1e-6f); Near(pid->Pout, GIMBAL_YAW_SPEED_KP*0.3f, 0.001f);
+    Near(pid->Iout, initial_i, 1e-4f); Near(pid->ITerm, initial_i, 1e-4f);
+    Near(pid->Output, GIMBAL_YAW_SPEED_KP*0.3f+initial_i, 0.001f);
     Near(pid->Last_Measure, pid->Measure, 1e-7f);
     Near(pid->Last_Err, pid->Err, 1e-7f);
     Near(pid->Last_Output, pid->Output, 1e-7f);
     Near(pid->Dout, 0.0f, 1e-7f);
     pid->Kp = 60.0f; pid->Ki = 100.0f; pid->IntegralLimit = 200.0f; pid->MaxOut = 1000.0f;
-    Near(Step(&yaw_stub, 0.1f, 0.4f), 19.092f, 1e-4f);
+    Near(Step(&yaw_stub, 0.1f, 0.4f), 18.0f+initial_i+0.21f, 1e-4f);
     Near(yaw_speed_axis.pi.config.kp, 60.0f, 1e-6f);
     Near(yaw_speed_axis.pi.config.i_limit, 200.0f, 1e-6f);
-    Near(pitch_speed_axis.pi.config.kp, 900.0f, 1e-6f);
+    Near(pitch_speed_axis.pi.config.kp, GIMBAL_PITCH_SPEED_KP, 1e-6f);
     Near(pitch_speed_axis.pi.state.i, 0.0f, 1e-6f);
     /* Restore the real binding's baseline tunables for following groups. */
-    pid->Kp = 200.0f; pid->Ki = 420.0f; pid->IntegralLimit = 6000.0f; pid->MaxOut = 20000.0f;
+    pid->Kp = GIMBAL_YAW_SPEED_KP; pid->Ki = GIMBAL_YAW_SPEED_KI;
+    pid->IntegralLimit = GIMBAL_YAW_SPEED_I_LIMIT; pid->MaxOut = GIMBAL_OUTPUT_LIMIT;
 }
 static void InvalidDataRemainsNan(void)
 {
     Prepare();
     PIDInstance *pid = &yaw_stub.motor_controller.speed_PID;
-    Near(Step(&yaw_stub, 0.0f, 0.5f), 100.21f, 1e-4f);
+    Near(Step(&yaw_stub, 0.0f, 0.5f),
+         GIMBAL_YAW_SPEED_KP*0.5f+GIMBAL_YAW_SPEED_KI*0.5f*next_dt_s, 0.001f);
     GimbalSpeedPiState before = yaw_speed_axis.pi.state;
     next_dt_s = 0.031f;
     CHECK(isnan(Step(&yaw_stub, 0.0f, 0.5f)));
@@ -451,40 +458,55 @@ static void InvalidDataRemainsNan(void)
     CHECK(isnan(Step(&yaw_stub, 0.0f, 0.5f)));
     CHECK(isnan(pid->Output));
 }
-static void MechanicalEffortGate(void)
+static void YawSlipRingAndPitchImuLimits(void)
 {
     Prepare();
-    /* Pitch TOTAL-output gating now lives in the dedicated driver, after all
-     * compensation. This test retains yaw's original application-side gate. */
+    /* Finite encoder travel is no longer a yaw stop on the slip-ring assembly.
+     * Retained load support must survive crossing the former +/-360 envelope. */
     DJIMotorInstance *motor = &yaw_stub;
     PIDInstance *pid = &motor->motor_controller.speed_PID;
     GimbalSpeedAxis *axis = &yaw_speed_axis;
     const float test_load = 100.0f;
-    for (int sign = -1; sign <= 1; sign += 2) {
-        axis->pose_to_encoder_sign = (float)sign;
-        for (int edge = -1; edge <= 1; edge += 2) {
-            ApplyReset(motor, 0);
-            motor->measure.total_angle = motor->startup_angle +
-                (float)(edge > 0 ? GIMBAL_YAW_MAX_DEG : GIMBAL_YAW_MIN_DEG);
-            axis->pi.state.i = test_load * (float)(sign * edge);
-            uint32_t before = axis->envelope_block_count;
-            Near(Step(motor, 0.0f, 0.0f), 0.0f, 1e-6f);
-            Near(axis->pi.state.i, 0.0f, 1e-6f);
-            Near(pid->Iout, 0.0f, 1e-6f);
-            CHECK(axis->envelope_block_count == before + 1);
-            axis->pi.state.i = -test_load * (float)(sign * edge);
-            Near(Step(motor, 0.0f, 0.0f), -test_load * (float)(sign * edge), 1e-6f);
-            CHECK(axis->envelope_block_count == before + 1);
-        }
+    for (int edge = -1; edge <= 1; edge += 2) {
+        ApplyReset(motor, 0);
+        motor->measure.total_angle = motor->startup_angle + (float)edge*720.0f;
+        incoming_command.gimbal_mode = GIMBAL_FREE_MODE;
+        GimbalTask();
+        CHECK(yaw_stub.stop_flag == MOTOR_ENABLED && pitch_stub.stop_flag == MOTOR_ENABLED);
+        axis->pi.state.i = test_load*(float)edge;
+        uint32_t before = axis->envelope_block_count;
+        Near(Step(motor, 0.0f, 0.0f), test_load*(float)edge, 1e-6f);
+        Near(pid->Iout, test_load*(float)edge, 1e-6f);
+        CHECK(axis->envelope_block_count == before);
     }
-    ApplyReset(motor, 0);
-    axis->pose_to_encoder_sign = 1.0f;
-    motor->measure.total_angle = motor->startup_angle + GIMBAL_YAW_MAX_DEG - 1.0f;
-    axis->pi.state.i = test_load;
-    Near(Step(motor, 0.0f, 0.0f), test_load, 1e-6f);
-    motor->measure.total_angle = motor->startup_angle + GIMBAL_YAW_MAX_DEG;
     CHECK(isnan(Step(motor, NAN, 0.0f)));
-    CHECK(isnan(pid->Output)); /* The limit must not mask a fault as valid zero. */
+    CHECK(isnan(pid->Output)); /* Slip-ring operation must not hide invalid input. */
+
+    for (int edge = -1; edge <= 1; edge += 2) {
+        Prepare();
+        const float limit = (edge < 0 ? GIMBAL_PITCH_MIN_DEG : GIMBAL_PITCH_MAX_DEG)*GIMBAL_RAD_PER_DEG;
+        snapshot.q[0] = cosf(limit/2.0f);
+        snapshot.q[1] = sinf(limit/2.0f);
+        GimbalUpdateFeedback();
+        /* An unrelated startup encoder zero must not shift the absolute limit. */
+        pitch_stub.measure.total_angle = pitch_stub.startup_angle + (float)edge*1000.0f;
+        incoming_command.gimbal_mode = GIMBAL_VISION_MODE;
+        incoming_command.pitch = limit + (float)edge*10.0f*GIMBAL_RAD_PER_DEG;
+        GimbalTask();
+        CHECK(pitch_stub.stop_flag == MOTOR_ENABLED);
+        Near(pitch_stub.motor_controller.pid_ref, limit, 1e-6f);
+        ApplyReset(&pitch_stub, 0);
+        PIDInstance *angle = &pitch_stub.motor_controller.angle_PID;
+        float desired = PIDCalculate(angle, pitch_feedback, pitch_stub.motor_controller.pid_ref);
+        CHECK(isfinite(Step(&pitch_stub, 0.0f, desired)));
+        Near(pitch_stub.motor_controller.speed_PID.Ref, 0.0f, 0.0001f);
+        incoming_command.pitch = limit - (float)edge*GIMBAL_RAD_PER_DEG;
+        GimbalTask();
+        desired = PIDCalculate(angle, pitch_feedback, pitch_stub.motor_controller.pid_ref);
+        CHECK(isfinite(Step(&pitch_stub, 0.0f, desired)));
+        CHECK(pitch_stub.motor_controller.speed_PID.Ref*(float)edge < 0.0f);
+        CHECK(primask == 0);
+    }
 }
 static void HealthStillDisables(void)
 {
@@ -568,7 +590,9 @@ static void PitchSmallTargetsKeepBuildingOutput(void)
     GimbalPitchAssistConfig original=pitch_assist.config;
     pitch_assist.config.gravity_cos_nm=0; pitch_assist.config.gravity_sin_nm=0;
     pitch_assist.config.friction_positive_nm=0; pitch_assist.config.friction_negative_nm=0;
-    const float targets_deg[] = {-1.0f, -0.1f, 0.1f, 1.0f};
+    /* +/-0.3 degrees reproduces the measured stall inside the old 0.5-degree
+     * freeze region, while remaining outside the commissioned 0.15 deadband. */
+    const float targets_deg[] = {-1.0f, -0.3f, 0.3f, 1.0f};
     for (unsigned j = 0; j < sizeof(targets_deg)/sizeof(targets_deg[0]); ++j) {
         Prepare();
         incoming_command.gimbal_mode = GIMBAL_VISION_MODE;
@@ -636,17 +660,91 @@ static void PitchAssistRoutingAndLimits(void)
     ApplyReset(&pitch_stub,0); Near(pitch_assist.gravity_nm,0,1e-6f);
     CHECK(GimbalPitchAssistInit(&pitch_assist,&original));
 }
+static void PitchVisualSettlingAndModeIsolation(void)
+{
+    const gimbal_mode_e hold_modes[] = {GIMBAL_FREE_MODE, GIMBAL_GYRO_MODE};
+    for (unsigned i=0; i<sizeof(hold_modes)/sizeof(hold_modes[0]); ++i) {
+        Prepare();
+        incoming_command.gimbal_mode=hold_modes[i];
+        incoming_command.pitch=0.3f*GIMBAL_RAD_PER_DEG;
+        GimbalTask();
+        ApplyReset(&pitch_stub,0);
+        pitch_speed_axis.pi.state.i=123.0f;
+        float desired=PIDCalculate(&pitch_stub.motor_controller.angle_PID,
+                                  pitch_feedback,pitch_stub.motor_controller.pid_ref);
+        CHECK(isfinite(Step(&pitch_stub,0,desired)));
+        Near(pitch_speed_axis.pi.config.ki,0,1e-6f);
+        Near(pitch_speed_axis.pi.state.i,123.0f,1e-6f);
+    }
+
+    /* Reached, stationary visual targets retain the existing angle deadband
+     * and freeze integration without clearing the support already learned. */
+    Prepare();
+    incoming_command.gimbal_mode=GIMBAL_VISION_MODE;
+    incoming_command.pitch=0.1f*GIMBAL_RAD_PER_DEG;
+    incoming_command.pitch_vel_ff=0;
+    GimbalTask();
+    ApplyReset(&pitch_stub,0);
+    pitch_speed_axis.pi.state.i=123.0f;
+    float desired=PIDCalculate(&pitch_stub.motor_controller.angle_PID,
+                              pitch_feedback,pitch_stub.motor_controller.pid_ref);
+    Near(desired,0,1e-6f);
+    CHECK(isfinite(Step(&pitch_stub,0,desired)));
+    Near(pitch_speed_axis.pi.config.ki,0,1e-6f);
+    Near(pitch_speed_axis.pi.state.i,123.0f,1e-6f);
+
+    /* A moving target must not be declared settled merely because the axis
+     * is slow and its current position error happens to be small. */
+    incoming_command.pitch_vel_ff=2.0f*GIMBAL_RAD_PER_DEG;
+    GimbalTask();
+    CHECK(isfinite(Step(&pitch_stub,-0.25f*GIMBAL_RAD_PER_DEG,desired)));
+    Near(pitch_speed_axis.pi.config.ki,GIMBAL_PITCH_SPEED_KI,1e-6f);
+    CHECK(pitch_speed_axis.pi.state.i>123.0f);
+
+    /* Unavailable velocity is not evidence of a stationary target. */
+    incoming_command.pitch_vel_ff=NAN;
+    GimbalTask();
+    float previous_i=pitch_speed_axis.pi.state.i;
+    CHECK(isfinite(Step(&pitch_stub,-0.25f*GIMBAL_RAD_PER_DEG,desired)));
+    Near(pitch_speed_axis.pi.config.ki,GIMBAL_PITCH_SPEED_KI,1e-6f);
+    CHECK(pitch_speed_axis.pi.state.i>previous_i);
+
+    for (unsigned i=0; i<sizeof(hold_modes)/sizeof(hold_modes[0]); ++i) {
+        incoming_command.gimbal_mode=hold_modes[i];
+        incoming_command.pitch=0.3f*GIMBAL_RAD_PER_DEG;
+        GimbalTask();
+        ApplyReset(&pitch_stub,last_preserve[1]);
+        previous_i=pitch_speed_axis.pi.state.i;
+        desired=PIDCalculate(&pitch_stub.motor_controller.angle_PID,
+                             pitch_feedback,pitch_stub.motor_controller.pid_ref);
+        CHECK(isfinite(Step(&pitch_stub,0,desired)));
+        Near(pitch_speed_axis.pi.config.ki,0,1e-6f);
+        Near(pitch_speed_axis.pi.state.i,previous_i,1e-6f);
+    }
+    incoming_command.gimbal_mode=GIMBAL_ZERO_FORCE;
+    GimbalTask();
+    CHECK(pitch_stub.stop_flag==MOTOR_STOP);
+    incoming_command.gimbal_mode=GIMBAL_FREE_MODE;
+    GimbalTask();
+    ApplyReset(&pitch_stub,last_preserve[1]);
+    desired=PIDCalculate(&pitch_stub.motor_controller.angle_PID,
+                         pitch_feedback,pitch_stub.motor_controller.pid_ref);
+    CHECK(isfinite(Step(&pitch_stub,0,desired)));
+    Near(pitch_speed_axis.pi.config.ki,0,1e-6f);
+    CHECK(primask==0);
+}
 int main(void)
 {
     memset(&snapshot, 0, sizeof(snapshot));
     snapshot.q[0] = 1.0f; snapshot.tick = clock_ms; snapshot.valid = 1;
     GimbalInit();
     void (*tests[])(void) = {
-        BindingsAndOriginalGains, RadianFeedbackAndAbsoluteTarget,
+        BindingsAndConfiguredGains, RadianFeedbackAndAbsoluteTarget,
         PitchFeedbackKeepsRadianConvention, InstalledPitchAndYawUseConsistentPoseAndRate,
         ModeHandoverAndBriefStop, DwtAndDiagnosticMirror,
-        InvalidDataRemainsNan, MechanicalEffortGate, HealthStillDisables,
+        InvalidDataRemainsNan, YawSlipRingAndPitchImuLimits, HealthStillDisables,
         PitchAssistRoutingAndLimits, PitchSmallTargetsKeepBuildingOutput,
+        PitchVisualSettlingAndModeIsolation,
         TraceKeepsTrackingTail,
         FailedPitchInitKeepsYawStopped
     };
