@@ -1,5 +1,13 @@
 map_frame: map
-# Add surveyed, approved points for the active competition map.
+# Points taken from official RMUL 2027 3V3 STEP centres (maps/RMUL2027_3V3_V1.0.0.stp),
+# converted with map_x = official_x - 6, map_y = 4 - official_y.
+# Yaw is not published on the official figure; recovery faces the long-axis toward
+# field centre (red 0, blue pi), zone targets use yaw 0.
 # Each item requires id, kind (recovery, zone, defence or patrol), x, y and yaw.
 # The central control zone, if approved, uses id: central_zone.
-objectives: []
+objectives:
+  - {id: red_supply, kind: recovery, x: -4.75, y: 3.0, yaw: 0.0}
+  - {id: blue_supply, kind: recovery, x: 4.75, y: -3.0, yaw: 3.1415926535}
+  - {id: central_zone, kind: zone, x: 0.0, y: 0.0, yaw: 0.0}
+  - {id: red_highland, kind: zone, x: -2.5, y: 0.8, yaw: 0.0}
+  - {id: blue_highland, kind: zone, x: 2.5, y: -0.8, yaw: 0.0}

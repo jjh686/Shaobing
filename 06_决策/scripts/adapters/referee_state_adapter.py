@@ -237,10 +237,9 @@ class Adapter(Node):
         event = self.recent(0x0101, now, 2.0)
         out.objectives_stamp = evidence.objectives_stamp
         for objective in evidence.objectives:
-            if objective.kind == TacticalObjective.ZONE:
-                # 用裁判事件更新中央区的控制归属。
-                if objective.id != 'central_zone' or not event:
-                    continue
+            if (objective.kind == TacticalObjective.ZONE
+                    and objective.id == 'central_zone' and event):
+                # 用裁判事件更新中央区的控制归属；其它 ZONE 与无 0x0101 时照常放行。
                 objective = deepcopy(objective)
                 objective.owner = (1, 2, 3, 0)[event[0][0]]
                 if self.stamp_ns(event[1]) < self.stamp_ns(out.objectives_stamp):
