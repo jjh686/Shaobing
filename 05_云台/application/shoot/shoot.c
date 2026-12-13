@@ -594,13 +594,13 @@ void ShootTask()
         switch (shoot_cmd_recv.bullet_speed)
         {
         case SMALL_AMU_15:
-            fric_target = 10000.0f;
+            fric_target = 20000.0f;
             break;
         case SMALL_AMU_18:
-            fric_target = 15000.0f;
+            fric_target = 30000.0f;
             break;
         case SMALL_AMU_30:
-            fric_target = 20000.0f;
+            fric_target = 40000.0f;
             break;
         default:
             fric_target = 2000.0f;
