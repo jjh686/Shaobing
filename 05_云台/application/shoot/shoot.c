@@ -56,6 +56,59 @@ static uint8_t loader_retry_cnt          = 0;
 static float loader_cooldown_ms          = LOADER_COOLDOWN_MS;
 static uint16_t loader_jam_count         = 0;
 
+/* 摩擦轮转速到位互锁: 左右实测均达到目标 85% 以上才允许拨盘正转 */
+#define FRIC_READY_RATIO        0.85f
+#define FRIC_READY_MIN_TARGET   2000.0f     /* 有效摩擦轮目标下限 aps, 防止 0 目标误判到位 */
+static uint8_t fric_ready                = 0;
+
+/* 摩擦轮起步卡弹检测 -> 拨盘先退半颗弹 + 双摩擦轮 8000 脉冲反转吐弹 (仅起步受阻时触发, 最多 1 次) */
+#define FRIC_NORMAL_MAXOUT        10000.0f  /* 常规摩擦轮速度环输出上限 */
+#define FRIC_START_JAM_REF        3000.0f   /* 斜坡达到此转速后开始判起步卡弹 aps */
+#define FRIC_START_JAM_SPEED      1000.0f   /* 低于此转速视为起步受阻 aps */
+#define FRIC_START_JAM_OUT        6000.0f   /* 速度环输出高于此视为高出力堵转 */
+#define FRIC_START_JAM_MS          100.0f   /* 连续受阻多久触发脱困 ms */
+#define FRIC_START_UNJAM_SPEED   (-4000.0f) /* 拨盘退半颗弹速度 aps (-4000 * 0.2s = -800deg ≈ 0.5发) */
+#define FRIC_START_LOADER_LEAD_MS  150.0f   /* 拨盘先退弹腾空间时长 ms, 到点后叠加摩擦轮反转 */
+#define FRIC_START_UNJAM_MS        200.0f   /* 拨盘退半颗弹总时长 ms */
+#define FRIC_START_UNJAM_REV_MS    100.0f   /* 拨盘退弹反卡提前结束阈值 ms */
+#define FRIC_UNJAM_PULSE_SPEED   (-6000.0f) /* 摩擦轮脉冲反转目标转速 aps */
+#define FRIC_UNJAM_PULSE_MAXOUT   8000.0f   /* 摩擦轮脉冲反转电流上限 (~9.8A, 直通 C620) */
+#define FRIC_UNJAM_PULSE_MS        200.0f   /* 摩擦轮脉冲反转时长 ms (150~350ms) */
+
+typedef enum
+{
+    FRIC_UNJAM_IDLE = 0,     /* 常规 / 监测起步卡弹 */
+    FRIC_UNJAM_LOADER_BACK,  /* 阶段1 (0~150ms): 摩擦轮归0, 拨盘先退半颗弹 */
+    FRIC_UNJAM_FRIC_REV,     /* 阶段2 (150~350ms): 双摩擦轮 8000 脉冲反转吐弹 */
+} fric_unjam_state_e;
+
+static fric_unjam_state_e fric_start_unjam_state = FRIC_UNJAM_IDLE;
+static uint8_t fric_start_unjam_done             = 0;
+static uint8_t fric_start_loader_done            = 0;
+static float   fric_start_jam_ms                 = 0.0f;
+static float   fric_start_unjam_end              = 0.0f;
+static float   fric_start_unjam_rev_ms           = 0.0f;
+static float   fric_start_fric_rev_at            = 0.0f;
+static float   fric_start_fric_rev_end           = 0.0f;
+
+static void ShootFricSetPulseMode(uint8_t enable)
+{
+    const float max_out = enable ? FRIC_UNJAM_PULSE_MAXOUT : FRIC_NORMAL_MAXOUT;
+    const Closeloop_Type_e loop_type = enable ? SPEED_LOOP : (SPEED_LOOP | CURRENT_LOOP);
+    if (friction_l)
+    {
+        friction_l->motor_controller.speed_PID.MaxOut = max_out;
+        friction_l->motor_settings.close_loop_type    = loop_type;
+        DJIMotorRequestSpeedReset(friction_l, 0);
+    }
+    if (friction_r)
+    {
+        friction_r->motor_controller.speed_PID.MaxOut = max_out;
+        friction_r->motor_settings.close_loop_type    = loop_type;
+        DJIMotorRequestSpeedReset(friction_r, 0);
+    }
+}
+
 /* 调试开关: 1=忽略遥控让拨盘恒速转, 0=正常遥控控制 */
 #define LOADER_DEBUG_RUN     0
 float loader_debug_speed = 3240.0f;
@@ -362,29 +415,43 @@ static uint8_t LoaderJamHandler(void)
 void ShootTask()
 {
     static float   fric_ref_ramp = 0.0f;
+    static float   last_shoot_now = 0.0f;
     const float    FRIC_RAMP_STEP = 150.0f; /* 5ms 每周期步进 150 aps (= 30000 aps/s, 20000档 0.67s 起满) */
+    const float    now = DWT_GetTimeline_ms();
+    float          dt_ms = (last_shoot_now > 0.0f) ? (now - last_shoot_now) : 5.0f;
+    if (dt_ms < 1.0f || dt_ms > 20.0f)
+        dt_ms = 5.0f;
+    last_shoot_now = now;
 
     SubGetMessage(shoot_sub, &shoot_cmd_recv);
 
     /* 紧急停止优先于卡弹退弹, 确保急停档绝对不转并重置斜坡 */
     if (shoot_cmd_recv.shoot_mode == SHOOT_OFF)
     {
+        if (fric_start_unjam_state == FRIC_UNJAM_FRIC_REV)
+            ShootFricSetPulseMode(0);
         DJIMotorStop(friction_l);
         DJIMotorStop(friction_r);
         DJIMotorStop(loader);
         DJIMotorSetRef(friction_l, 0.0f);
         DJIMotorSetRef(friction_r, 0.0f);
         DJIMotorSetRef(loader, 0.0f);
-        loader_state        = LOADER_NORMAL;
-        loader_stall_ms     = 0.0f;
-        loader_rev_stall_ms = 0.0f;
-        loader_grace_end    = 0.0f;
-        fric_ref_ramp       = 0.0f;
+        loader_state            = LOADER_NORMAL;
+        loader_stall_ms         = 0.0f;
+        loader_rev_stall_ms     = 0.0f;
+        loader_grace_end        = 0.0f;
+        fric_ref_ramp           = 0.0f;
+        fric_ready              = 0;
+        fric_start_unjam_state  = FRIC_UNJAM_IDLE;
+        fric_start_unjam_done   = 0;
+        fric_start_loader_done  = 0;
+        fric_start_jam_ms       = 0.0f;
+        fric_start_unjam_rev_ms = 0.0f;
         ShootUpdateFeedback();
         return;
     }
 
-    if (LoaderJamHandler())
+    if (fric_start_unjam_state == FRIC_UNJAM_IDLE && LoaderJamHandler())
     {
         ShootUpdateFeedback();
         return;
@@ -401,6 +468,97 @@ void ShootTask()
     ShootMotorEnable(friction_l);
     ShootMotorEnable(friction_r);
     ShootMotorEnable(loader);
+
+    /* 关闭摩擦轮时立即终止脱困并恢复常规环路, 重置单次计数 */
+    if (shoot_cmd_recv.friction_mode != FRICTION_ON)
+    {
+        if (fric_start_unjam_state == FRIC_UNJAM_FRIC_REV)
+            ShootFricSetPulseMode(0);
+        fric_start_unjam_state  = FRIC_UNJAM_IDLE;
+        fric_start_unjam_done   = 0;
+        fric_start_loader_done  = 0;
+        fric_start_jam_ms       = 0.0f;
+        fric_start_unjam_rev_ms = 0.0f;
+    }
+
+    /* ===== 起步脱困流程: 0~150ms 拨盘先退半颗弹, 150~350ms 双摩擦轮 8000 脉冲反转吐弹 ===== */
+    if (fric_start_unjam_state != FRIC_UNJAM_IDLE)
+    {
+        fric_ready = 0;
+
+        /* 拨盘退半颗弹 (0~200ms, 带 100ms 反卡提前停) */
+        if (!fric_start_loader_done)
+        {
+            const uint8_t rev_stalling =
+                loader && loader->feedback_seen &&
+                (fabsf(loader->measure.speed_aps) < LOADER_REV_STALL_SPEED) &&
+                (fabsf(loader->motor_controller.speed_PID.Output) >= LOADER_STALL_OUT);
+            if (rev_stalling)
+                fric_start_unjam_rev_ms += dt_ms;
+            else
+                fric_start_unjam_rev_ms = 0.0f;
+
+            if (now < fric_start_unjam_end && fric_start_unjam_rev_ms < FRIC_START_UNJAM_REV_MS)
+            {
+                DJIMotorOuterLoop(loader, SPEED_LOOP);
+                DJIMotorSetRef(loader, FRIC_START_UNJAM_SPEED);
+            }
+            else
+            {
+                fric_start_loader_done  = 1;
+                fric_start_unjam_rev_ms = 0.0f;
+                DJIMotorRequestSpeedReset(loader, 0);
+                DJIMotorOuterLoop(loader, SPEED_LOOP);
+                DJIMotorSetRef(loader, 0.0f);
+            }
+        }
+        else
+        {
+            DJIMotorOuterLoop(loader, SPEED_LOOP);
+            DJIMotorSetRef(loader, 0.0f);
+        }
+
+        /* 摩擦轮两阶段控制 */
+        if (fric_start_unjam_state == FRIC_UNJAM_LOADER_BACK)
+        {
+            if (now < fric_start_fric_rev_at)
+            {
+                DJIMotorSetRef(friction_l, 0.0f);
+                DJIMotorSetRef(friction_r, 0.0f);
+            }
+            else
+            {
+                fric_start_unjam_state = FRIC_UNJAM_FRIC_REV;
+                ShootFricSetPulseMode(1);
+                DJIMotorSetRef(friction_l, FRIC_UNJAM_PULSE_SPEED);
+                DJIMotorSetRef(friction_r, FRIC_UNJAM_PULSE_SPEED);
+            }
+        }
+        else /* FRIC_UNJAM_FRIC_REV */
+        {
+            if (now < fric_start_fric_rev_end)
+            {
+                DJIMotorSetRef(friction_l, FRIC_UNJAM_PULSE_SPEED);
+                DJIMotorSetRef(friction_r, FRIC_UNJAM_PULSE_SPEED);
+            }
+            else
+            {
+                ShootFricSetPulseMode(0);
+                fric_ref_ramp          = 0.0f;
+                DJIMotorSetRef(friction_l, 0.0f);
+                DJIMotorSetRef(friction_r, 0.0f);
+                fric_start_unjam_state = FRIC_UNJAM_IDLE;
+                loader_stall_ms        = 0.0f;
+                loader_grace_end       = now + LOADER_GRACE_MS;
+                DJIMotorRequestSpeedReset(loader, 0);
+                DJIMotorOuterLoop(loader, SPEED_LOOP);
+                DJIMotorSetRef(loader, 0.0f);
+            }
+        }
+
+        ShootUpdateFeedback();
+        return;
+    }
 
     /* ===== 1. 摩擦轮分档设速 + 软启动/减速斜坡 (对齐 basic_framework 实测值) ===== */
     float fric_target = 0.0f;
@@ -439,6 +597,66 @@ void ShootTask()
     DJIMotorSetRef(friction_l, fric_ref_ramp);
     DJIMotorSetRef(friction_r, fric_ref_ramp);
 
+    /* 转速到位互锁: 左右摩擦轮在线无故障且实测转速均达到目标 85% 以上, 才允许拨盘正转 */
+    const float fric_ready_thresh = fric_target * FRIC_READY_RATIO;
+    fric_ready = (shoot_cmd_recv.friction_mode == FRICTION_ON) &&
+                 (fric_target >= FRIC_READY_MIN_TARGET) &&
+                 friction_l && friction_r &&
+                 friction_l->feedback_seen && friction_r->feedback_seen &&
+                 !friction_l->fault_latched && !friction_r->fault_latched &&
+                 (fabsf(friction_l->measure.speed_aps) >= fric_ready_thresh) &&
+                 (fabsf(friction_r->measure.speed_aps) >= fric_ready_thresh);
+
+    /* 起步卡弹检测: 仅在摩擦轮开启起速受阻时触发一次脱困, 无弹正常起步不触发 */
+    if (fric_ready)
+    {
+        fric_start_unjam_done = 1;
+        fric_start_jam_ms     = 0.0f;
+    }
+    else if (shoot_cmd_recv.friction_mode == FRICTION_ON &&
+             !fric_start_unjam_done &&
+             fric_ref_ramp >= FRIC_START_JAM_REF &&
+             friction_l && friction_r &&
+             friction_l->feedback_seen && friction_r->feedback_seen)
+    {
+        const uint8_t l_stuck =
+            (fabsf(friction_l->measure.speed_aps) < FRIC_START_JAM_SPEED) &&
+            (fabsf(friction_l->motor_controller.speed_PID.Output) >= FRIC_START_JAM_OUT);
+        const uint8_t r_stuck =
+            (fabsf(friction_r->measure.speed_aps) < FRIC_START_JAM_SPEED) &&
+            (fabsf(friction_r->motor_controller.speed_PID.Output) >= FRIC_START_JAM_OUT);
+        if (l_stuck || r_stuck)
+        {
+            fric_start_jam_ms += dt_ms;
+            if (fric_start_jam_ms >= FRIC_START_JAM_MS)
+            {
+                fric_start_unjam_done   = 1;
+                fric_start_unjam_state  = FRIC_UNJAM_LOADER_BACK;
+                fric_start_loader_done  = 0;
+                fric_start_jam_ms       = 0.0f;
+                fric_start_unjam_rev_ms = 0.0f;
+                fric_start_unjam_end    = now + FRIC_START_UNJAM_MS;
+                fric_start_fric_rev_at  = now + FRIC_START_LOADER_LEAD_MS;
+                fric_start_fric_rev_end = now + FRIC_START_LOADER_LEAD_MS + FRIC_UNJAM_PULSE_MS;
+                fric_ref_ramp           = 0.0f;
+                DJIMotorRequestSpeedReset(loader, 0);
+                DJIMotorRequestSpeedReset(friction_l, 0);
+                DJIMotorRequestSpeedReset(friction_r, 0);
+                DJIMotorSetRef(friction_l, 0.0f);
+                DJIMotorSetRef(friction_r, 0.0f);
+                DJIMotorOuterLoop(loader, SPEED_LOOP);
+                DJIMotorSetRef(loader, FRIC_START_UNJAM_SPEED);
+                LOGWARNING("[SHOOT] fric start jam, loader back + fric rev 8000");
+                ShootUpdateFeedback();
+                return;
+            }
+        }
+        else
+        {
+            fric_start_jam_ms = 0.0f;
+        }
+    }
+
     /* ===== 2. 拨盘控制 ===== */
     switch (shoot_cmd_recv.load_mode)
     {
@@ -447,12 +665,24 @@ void ShootTask()
         DJIMotorSetRef(loader, 0.0f);
         break;
     case LOAD_1_BULLET:
+        if (!fric_ready)
+        {
+            DJIMotorOuterLoop(loader, SPEED_LOOP);
+            DJIMotorSetRef(loader, 0.0f);
+            break;
+        }
         DJIMotorOuterLoop(loader, ANGLE_LOOP);
         DJIMotorSetRef(loader, loader->measure.total_angle + ONE_BULLET_DELTA_ANGLE);
         hibernate_time = DWT_GetTimeline_ms();
         dead_time = 150;
         break;
     case LOAD_3_BULLET:
+        if (!fric_ready)
+        {
+            DJIMotorOuterLoop(loader, SPEED_LOOP);
+            DJIMotorSetRef(loader, 0.0f);
+            break;
+        }
         DJIMotorOuterLoop(loader, ANGLE_LOOP);
         DJIMotorSetRef(loader, loader->measure.total_angle + 3 * ONE_BULLET_DELTA_ANGLE);
         hibernate_time = DWT_GetTimeline_ms();
@@ -460,7 +690,7 @@ void ShootTask()
         break;
     case LOAD_BURSTFIRE:
         DJIMotorOuterLoop(loader, SPEED_LOOP);
-        DJIMotorSetRef(loader, shoot_cmd_recv.shoot_rate * 360 * REDUCTION_RATIO_LOADER / 8);
+        DJIMotorSetRef(loader, fric_ready ? (shoot_cmd_recv.shoot_rate * 360 * REDUCTION_RATIO_LOADER / 8) : 0.0f);
         break;
     case LOAD_REVERSE:
         DJIMotorOuterLoop(loader, SPEED_LOOP);
