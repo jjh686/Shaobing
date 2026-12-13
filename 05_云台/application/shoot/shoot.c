@@ -62,7 +62,7 @@ static uint16_t loader_jam_count         = 0;
 static uint8_t fric_ready                = 0;
 
 /* 摩擦轮起步卡弹检测 -> 拨盘先退约1.1颗弹 + 双摩擦轮 8000 脉冲反转吐弹 (仅起步受阻时触发, 最多 1 次) */
-#define FRIC_NORMAL_MAXOUT        10000.0f  /* 常规摩擦轮速度环输出上限 */
+#define FRIC_NORMAL_MAXOUT         8000.0f  /* 常规摩擦轮速度环输出上限 (~9.8A) */
 #define FRIC_START_JAM_REF        3000.0f   /* 斜坡达到此转速后开始判起步卡弹 aps */
 #define FRIC_START_JAM_SPEED      1000.0f   /* 低于此转速视为起步受阻 aps */
 #define FRIC_START_JAM_OUT        6000.0f   /* 速度环输出高于此视为高出力堵转 */
@@ -158,15 +158,15 @@ void ShootInit()
                 .Kd = 0,
                 .Improve = PID_Integral_Limit,
                 .IntegralLimit = 4000,
-                .MaxOut = 10000,
+                .MaxOut = 8000,         // ~9.8A (C620 满量程 ±16384 = ±20A)
             },
             .current_PID = {
-                .Kp = 0.7f,
-                .Ki = 0.1f,
+                .Kp = 0.7f,             // 保持 <1.0 避免 1ms CAN 反馈延迟引发 500Hz 震荡
+                .Ki = 50.0f,            // PIDCalculate 乘 dt(0.001s), 50.0 对应 ~30ms 平滑追满 8000
                 .Kd = 0,
                 .Improve = PID_Integral_Limit,
-                .IntegralLimit = 5000,
-                .MaxOut = 10000,
+                .IntegralLimit = 8000,  // 与 MaxOut 一致, 允许稳态跟踪满 8000
+                .MaxOut = 8000,
             },
         },
         .controller_setting_init_config = {
