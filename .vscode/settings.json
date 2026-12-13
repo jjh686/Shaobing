@@ -7,5 +7,7 @@
         "ozone"
     ],
     "emberprobe.sampleFrequencyHz": 50,
+    "emberprobe.backend": "openocd",
+    "emberprobe.probeRsChip": "STM32F407IG",
 
 }
