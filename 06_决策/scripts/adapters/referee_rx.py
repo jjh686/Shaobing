@@ -16,6 +16,10 @@ def u16(data, offset):
     return struct.unpack_from('<H', data, offset)[0]
 
 
+def i16(data, offset):
+    return struct.unpack_from('<h', data, offset)[0]
+
+
 LENGTHS = {0x0001: 11, 0x0003: 24, 0x0101: 8, 0x0201: 17, 0x0202: 14, 0x0206: 7, 0x0208: 8, 0x0209: 6,
            0x020B: 40}
 
@@ -130,8 +134,8 @@ def decode(command, data):
         # 缓冲能量、17mm 与 42mm 枪口热量。哨兵使用 17mm 热量。
         return u16(data, 8), u16(data, 10), u16(data, 12)
     if command == 0x0206:
-        # 受击：装甲/原因、序号和命中位置（mm）。
-        return data[0] & 15, data[0] >> 4, u16(data, 1), u16(data, 3), u16(data, 5)
+        # 受击：装甲/原因、序号和命中位置（mm，有符号 int16）。
+        return data[0] & 15, data[0] >> 4, u16(data, 1), i16(data, 3), i16(data, 5)
     if command == 0x0208:
         # 17mm/42mm 允许发弹量、剩余金币、堡垒储备弹量。协议发给重装、步兵和哨兵。
         return u16(data, 0), u16(data, 2), u16(data, 4), u16(data, 6)

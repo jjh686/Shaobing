@@ -15,3 +15,5 @@ uint8 vision_status
 # free_revive_requested is a LEVEL, not an incrementing request/cost counter.
 # Advisory only: idle, search, track or alert. This is not a gimbal or MCU command.
 string vision_mode_request
+# Advisory only: normal or spin (anti-stationing spin on Hold/Capture/Hurt).
+string chassis_mode_request

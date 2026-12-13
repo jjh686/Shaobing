@@ -5,6 +5,7 @@ import argparse
 import math
 import os
 import shutil
+import struct
 import tempfile
 import time
 import uuid
@@ -27,7 +28,7 @@ from tf2_ros import Buffer, TransformListener
 
 from gazebo_world_fixture import write_world
 from navigation_closed_loop import (
-    DECISION, SOURCE, START, TARGET, Harness, executable, process, wait_until, write_tasks,
+    DECISION, SOURCE, START, TARGET, Harness, executable, process, referee_frame, wait_until, write_tasks,
 )
 
 WORLD = 'offline_3v3'
@@ -53,6 +54,20 @@ class GazeboHarness(Harness):
         self.sensor_transforms = Buffer(node=self)
         self.tf_listener = TransformListener(self.sensor_transforms, self)
         self.decision_tf = self.create_publisher(TFMessage, DECISION_TF, 10)
+        self.scenario_referee = False
+        self.heavy_hp = 450
+        self.infantry_hp = 350
+        self.ally_control = 600
+        self.enemy_control = 600
+        self.stage_remaining_s = 240
+        self.heavy_pos = None
+        self.infantry_pos = None
+        self.central_owner = 0  # 0=neutral, 1=ally(red), 2=enemy(blue)
+        self.heat = 0
+        self.ammo = 750
+        self.hurt = False
+        self.hurt_seq = 0
+        self.supply_rfid = False
         self.create_subscription(TFMessage, WORLD_TOPICS + '/pose/info', self.observe_world,
                                  qos_profile_sensor_data)
 
@@ -74,7 +89,10 @@ class GazeboHarness(Harness):
         now = self.clock.now()
         if now.nanoseconds == 0:
             return
-        super().inputs()
+        if self.scenario_referee:
+            self._publish_scenario_referee()
+        else:
+            super().inputs()
         joints = JointState(name=['gimbal_yaw_joint', 'gimbal_pitch_joint'], position=self.joint_angles)
         joints.header.stamp = now.to_msg()
         self.joints.publish(joints)
@@ -89,8 +107,50 @@ class GazeboHarness(Harness):
         if self.feed_decision_tf:
             self.decision_tf.publish(TFMessage(transforms=[pose]))
 
+    def _publish_scenario_referee(self):
+        from std_msgs.msg import UInt8MultiArray
 
-def nav2_parameters(folder):
+        if not self.phase:
+            return
+        game = bytes([(self.phase << 4) | 4]) + struct.pack('<HQ', self.stage_remaining_s, 0)
+        robot = bytearray(17)
+        robot[0] = 7  # Red sentry
+        struct.pack_into('<HHHHHfB', robot, 2, self.hp, self.max_hp, 30, 260, 100, 25.0, 7)
+
+        hp_payload = bytearray(24)
+        for off, val in ((0, self.heavy_hp), (4, self.infantry_hp), (10, self.hp),
+                         (20, self.ally_control), (22, self.enemy_control)):
+            struct.pack_into('<H', hp_payload, off, val)
+
+        event_payload = struct.pack('<II', 0, (self.central_owner & 3) << 26)
+        heat_payload = bytes(8) + struct.pack('<HHH', 60, self.heat, 0)
+        ammo_payload = struct.pack('<HHHH', self.ammo, 0, 100, 0)
+        rfid_payload = struct.pack('<IH', 1 if self.supply_rfid else 0, 0)
+
+        pos_payload = bytearray(40)
+        if self.heavy_pos is not None:
+            struct.pack_into('<ff', pos_payload, 0, self.heavy_pos[0] + 6.0, 4.0 - self.heavy_pos[1])
+        if self.infantry_pos is not None:
+            struct.pack_into('<ff', pos_payload, 16, self.infantry_pos[0] + 6.0, 4.0 - self.infantry_pos[1])
+
+        stream = (
+            referee_frame(0x0001, game)
+            + referee_frame(0x0201, bytes(robot))
+            + referee_frame(0x0003, bytes(hp_payload))
+            + referee_frame(0x0101, event_payload)
+            + referee_frame(0x0202, heat_payload)
+            + referee_frame(0x0208, ammo_payload)
+            + referee_frame(0x0209, rfid_payload)
+            + referee_frame(0x020B, bytes(pos_payload))
+        )
+        if self.hurt:
+            self.hurt_seq = (self.hurt_seq + 1) & 0xFFFF
+            hurt_payload = bytes([0x00]) + struct.pack('<Hhh', self.hurt_seq, 0, 0)
+            stream += referee_frame(0x0206, hurt_payload)
+        self.raw.publish(UInt8MultiArray(data=list(stream)))
+
+
+def nav2_parameters(folder, interactive=False):
     share = Path(get_package_share_directory('nav2_bringup'))
     defaults = yaml.safe_load((share / 'params' / 'nav2_params.yaml').read_text())
     planner = defaults['planner_server']['ros__parameters']
@@ -106,8 +166,8 @@ def nav2_parameters(folder):
     control['general_goal_checker'].update(xy_goal_tolerance=0.16, yaw_goal_tolerance=0.25)
     control['FollowPath'] = {
         'plugin': 'nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController',
-        'desired_linear_vel': 0.23,
-        'rotate_to_heading_angular_vel': 0.8,
+        'desired_linear_vel': 1.20 if interactive else 0.23,
+        'rotate_to_heading_angular_vel': 2.5 if interactive else 0.8,
     }
     navigator = defaults['bt_navigator']['ros__parameters']
     navigator.update(robot_base_frame='base_footprint', odom_topic=DRIVE + '/odometry')
@@ -199,8 +259,12 @@ def gazebo_gui_command():
 def read_scenario(path):
     scenario = yaml.safe_load(path.read_text(encoding='utf-8'))
     required = {'phase', 'hp', 'max_hp', 'localization'}
-    if not isinstance(scenario, dict) or not required <= scenario.keys() or set(scenario) - required - {'patrol'}:
-        raise ValueError('Expected phase, hp, max_hp, localization and optional patrol in the scenario file.')
+    optional = {
+        'patrol', 'heavy_hp', 'infantry_hp', 'ally_control', 'enemy_control', 'stage_remaining_s',
+        'heavy_pos', 'infantry_pos', 'central_owner', 'heat', 'ammo', 'hurt', 'supply_rfid',
+    }
+    if not isinstance(scenario, dict) or not required <= scenario.keys() or set(scenario) - required - optional:
+        raise ValueError('Unknown or missing keys in scenario file.')
     phase = scenario['phase']
     hp, max_hp = scenario['hp'], scenario['max_hp']
     if not isinstance(phase, str) or phase not in SCENARIO_PHASES:
@@ -209,25 +273,39 @@ def read_scenario(path):
         raise ValueError('Expected integer HP with 0 <= hp <= max_hp and 1 <= max_hp <= 65535.')
     if type(scenario['localization']) is not bool:
         raise ValueError('localization must be true or false.')
-    patrol = scenario.get('patrol')
-    if patrol is not None:
-        if (not isinstance(patrol, list) or len(patrol) != 2
-                or any(type(value) not in (int, float) or not math.isfinite(value) for value in patrol)):
-            raise ValueError('patrol must be [x, y] with two finite numbers.')
-        scenario['patrol'] = [float(patrol[0]), float(patrol[1])]
+    for key, hi in (('heavy_hp', 65535), ('infantry_hp', 65535), ('ally_control', 65535),
+                    ('enemy_control', 65535), ('stage_remaining_s', 65535),
+                    ('heat', 1000), ('ammo', 65535)):
+        if key in scenario and (type(scenario[key]) is not int or not 0 <= scenario[key] <= hi):
+            raise ValueError(f'{key} must be an integer in [0, {hi}].')
+    for key in ('hurt', 'supply_rfid'):
+        if key in scenario and type(scenario[key]) is not bool:
+            raise ValueError(f'{key} must be true or false.')
+    owner = scenario.get('central_owner', 'neutral')
+    if owner not in ('neutral', 'ally', 'enemy'):
+        raise ValueError('central_owner must be neutral, ally, or enemy.')
+    for key in ('patrol', 'heavy_pos', 'infantry_pos'):
+        pt = scenario.get(key)
+        if pt is not None:
+            if (not isinstance(pt, list) or len(pt) != 2
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in pt)):
+                raise ValueError(f'{key} must be [x, y] with two finite numbers.')
+            scenario[key] = [float(pt[0]), float(pt[1])]
     return scenario
 
 
 def follow_scenario(executor, harness, children, gui, path):
+    harness.scenario_referee = True
     harness.phase = SCENARIO_PHASES['waiting']
     wait_until(executor, lambda: any(msg.mode == 'WaitGame' for msg in harness.intents),
                'decision receiving the initial waiting state', children, timeout=30)
-    wait_until(executor, lambda: {'red_supply', SCENARIO_PATROL[0]} <= harness.verified_targets,
-               'verification of both manual scenario routes', children, timeout=45)
+    wait_until(executor, lambda: {'red_supply', 'central_zone', SCENARIO_PATROL[0]} <= harness.verified_targets,
+               'verification of manual scenario routes', children, timeout=45)
     print(f'Manual scenario ready. Edit and save {path}. Close Gazebo or press Ctrl+C to stop.')
     previous = error = intent = status = None
     previous_patrol = None
     next_read = 0.0
+    owner_map = {'neutral': 0, 'ally': 1, 'enemy': 2}
     while rclpy.ok() and gui.poll() is None:
         executor.spin_once(timeout_sec=0.1)
         if any(child.poll() is not None for child in children if child is not gui):
@@ -248,6 +326,18 @@ def follow_scenario(executor, harness, children, gui, path):
                     harness.hp, harness.max_hp = live['hp'], live['max_hp']
                     harness.phase = SCENARIO_PHASES[live['phase']]
                     harness.feed_decision_tf = live['localization']
+                    harness.heavy_hp = live.get('heavy_hp', 450)
+                    harness.infantry_hp = live.get('infantry_hp', 350)
+                    harness.ally_control = live.get('ally_control', 600)
+                    harness.enemy_control = live.get('enemy_control', 600)
+                    harness.stage_remaining_s = live.get('stage_remaining_s', 240)
+                    harness.heavy_pos = live.get('heavy_pos')
+                    harness.infantry_pos = live.get('infantry_pos')
+                    harness.central_owner = owner_map[live.get('central_owner', 'neutral')]
+                    harness.heat = live.get('heat', 0)
+                    harness.ammo = live.get('ammo', 750)
+                    harness.hurt = live.get('hurt', False)
+                    harness.supply_rfid = live.get('supply_rfid', False)
                     previous = live
                     print(f'Scenario: {live}')
                 if previous_patrol is not None and patrol != previous_patrol:
@@ -256,10 +346,17 @@ def follow_scenario(executor, harness, children, gui, path):
                 error = None
         if harness.intents:
             msg = harness.intents[-1]
-            result = (msg.mode, msg.target or '-', msg.reason)
+            result = (
+                msg.mode, msg.target or '-', msg.reason,
+                msg.chassis_mode_request or 'normal', msg.vision_mode_request or 'idle',
+                bool(msg.fire_allowed), msg.team_situation or '-',
+            )
             if result != intent:
                 intent = result
-                print(f'Decision: {intent[0]}  target={intent[1]}  reason={intent[2]}')
+                print(
+                    f'Decision: {intent[0]}  target={intent[1]}  reason={intent[2]}  '
+                    f'chassis={intent[3]}  vision={intent[4]}  fire={int(intent[5])}  team={intent[6]}'
+                )
         if harness.status and harness.status[-1] != status:
             status = harness.status[-1]
             print(f'Navigation: {status}')
@@ -284,13 +381,18 @@ def run(executor, harness, folder, cleanup, show_gui, scenario):
         write_tasks(tasks)
     else:
         patrol = read_scenario(scenario).get('patrol', SCENARIO_PATROL[1:])
-        write_tasks(tasks, patrol=(SCENARIO_PATROL[0], *patrol))
+        tasks.write_text(yaml.safe_dump({'map_frame': 'map', 'objectives': [
+            {'id': 'red_supply', 'kind': 'recovery', 'x': TARGET[0], 'y': TARGET[1], 'risk': 0.1},
+            {'id': 'central_zone', 'kind': 'zone', 'x': 0.0, 'y': 0.0, 'risk': 0.2},
+            {'id': 'red_cover', 'kind': 'defence', 'x': -1.8, 'y': 1.5, 'risk': 0.2},
+            {'id': SCENARIO_PATROL[0], 'kind': 'patrol', 'x': patrol[0], 'y': patrol[1], 'risk': 0.1},
+        ]}), encoding='utf-8')
     robot = SOURCE / 'robot_description' / 'sentry_preview.urdf.xacro'
     model_params = folder / 'preview_model.yaml'
     model_params.write_text(yaml.safe_dump({'robot_state_publisher': {'ros__parameters': {
         'robot_description': xacro.process_file(str(robot)).toxml(),
     }}}), encoding='utf-8')
-    params = ('--params-file', str(nav2_parameters(folder)))
+    params = ('--params-file', str(nav2_parameters(folder, interactive=scenario is not None)))
     sim = ('-p', 'use_sim_time:=true')
     ns = ('-r', '__ns:=' + DECISION)
     start('gazebo', ['ign', 'gazebo', '-s', '-r', str(world)])

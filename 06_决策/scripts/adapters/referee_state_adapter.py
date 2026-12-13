@@ -67,6 +67,7 @@ class Adapter(Node):
         self.evidence = None
         self.last_ros_time = None
         self.life = OwnLife()
+        self.ally_peak_hp = {'heavy': 0, 'infantry': 0}
         self.fd = None
         self.uart_retry_at = 0.0
         self.uart_retry_delay = 1.0
@@ -89,6 +90,7 @@ class Adapter(Node):
         self.receiver.buffer.clear()
         self.sources.clear()
         self.life = OwnLife()
+        self.ally_peak_hp = {'heavy': 0, 'infantry': 0}
 
     def now(self):
         stamp = self.get_clock().now()
@@ -147,6 +149,7 @@ class Adapter(Node):
                 if previous_phase != phase:
                     for expired in (0x0003, 0x0101, 0x0202, 0x0206, 0x0208, 0x0209, 0x020B):
                         self.sources.pop(expired, None)
+                    self.ally_peak_hp = {'heavy': 0, 'infantry': 0}
                 if previous_phase != phase and (previous_phase, phase) != ((4, 3), (4, 4)):
                     self.sources.pop(0x0201, None)
                     self.life = OwnLife()
@@ -183,6 +186,10 @@ class Adapter(Node):
                 ally.health_stamp = health[1]
                 ally.health_valid = True
                 if ally.hp == 0:
+                    ally.life_state_valid, ally.weakened = True, False
+                else:
+                    self.ally_peak_hp[name] = max(self.ally_peak_hp[name], ally.hp)
+                    ally.max_hp = self.ally_peak_hp[name]
                     ally.life_state_valid, ally.weakened = True, False
             observed = None
             if observations is not None:
@@ -292,8 +299,8 @@ class Adapter(Node):
         heat = self.recent(0x0202, now, 0.75)
         ammo = self.recent(0x0208, now, 0.75)
         if robot and heat and ammo and len(robot[0]) > 4:
-            out.heat = heat[0][1]
-            out.heat_limit = robot[0][4]
+            out.heat = float(heat[0][1])
+            out.heat_limit = float(robot[0][4])
             out.ammunition = ammo[0][0]
             stamps = (robot[1], heat[1], ammo[1])
             out.ammunition_stamp = min(stamps, key=self.stamp_ns)
@@ -314,7 +321,7 @@ class Adapter(Node):
             return
         scores = self.recent(0x0003, now, 1.2)
         if scores:
-            out.ally_control_degree, out.enemy_control_degree = scores[0][3:]
+            out.ally_control_degree, out.enemy_control_degree = scores[0][3:5]
             out.control_degree_stamp = scores[1]
             out.control_degree_valid = True
         event = self.recent(0x0101, now, 2.0)

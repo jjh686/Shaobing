@@ -28,21 +28,25 @@ def nodes(context):
                               or arg('use_sim_time').perform(context) == 'true'):
         raise RuntimeError('Execution requires enabled=true, a confirmed ID and a physical referee UART')
     clock = {'use_sim_time': ParameterValue(arg('use_sim_time'), value_type=bool)}
+    respawn = arg('use_respawn').perform(context).lower() == 'true'
     policy = os.path.join(share, 'config', 'decision.yaml')
     return [
         Node(package='rm2027_decision', executable='referee_state_adapter.py', namespace=ns,
-             output='screen', parameters=[policy, clock, {
+             output='screen', respawn=respawn, respawn_delay=2.0,
+             parameters=[policy, clock, {
                  'referee_uart': port,
                  'robot_id': ParameterValue(arg('robot_id'), value_type=int),
                  'vision_status': ParameterValue(arg('vision_status'), value_type=bool),
              }]),
         Node(package='rm2027_decision', executable='rm2027_tree', namespace=ns,
-             output='screen', parameters=[policy, clock, {
+             output='screen', respawn=respawn, respawn_delay=2.0,
+             parameters=[policy, clock, {
                  'enabled': ParameterValue(arg('enabled'), value_type=bool),
                  'tree_file': arg('tree_file'),
              }]),
         Node(package='rm2027_decision', executable='intent_nav_bridge.py', namespace=ns,
-             output='screen', parameters=[policy, clock, {
+             output='screen', respawn=respawn, respawn_delay=2.0,
+             parameters=[policy, clock, {
                  'execute_navigation': ParameterValue(arg('execute_navigation'), value_type=bool),
                  'tasks_file': arg('tasks_file'),
                  'navigation_action': action,
@@ -65,5 +69,6 @@ def generate_launch_description():
         DeclareLaunchArgument('tasks_file', default_value=os.path.join(share, 'config', 'approved_tasks.yaml')),
         DeclareLaunchArgument('navigation_backend', default_value='fixed_map', choices=['fixed_map', 'live']),
         DeclareLaunchArgument('navigation_action', default_value=''),
+        DeclareLaunchArgument('use_respawn', default_value='true', choices=['true', 'false']),
         OpaqueFunction(function=nodes),
     ])

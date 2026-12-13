@@ -11,3 +11,7 @@
     max_task_risk: 0.50  # Engineering score budget, not death probability.
     max_recovery_risk: 0.50
     cautious_capture_risk: 0.25
+    heat_margin: 10.0  # Reserve one 17mm shot (10 heat) before allowing fire.
+    endgame_remaining_s: 25
+    endgame_low_hp_ratio: 0.15  # Lower resupply threshold when losing in endgame.
+    groot2_port: 1667  # Groot2 live monitor port; set 0 to disable.

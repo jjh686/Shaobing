@@ -35,6 +35,10 @@ class MatchFieldsTest(unittest.TestCase):
         hit = bytes([0x05]) + struct.pack('<HHH', 3, 10, 20)
         self.assertEqual(decode(0x0206, hit), (5, 0, 3, 10, 20))
 
+    def test_hit_position_coordinates_are_signed_int16(self):
+        hit = bytes([0x05]) + struct.pack('<Hhh', 7, -15, -200)
+        self.assertEqual(decode(0x0206, hit), (5, 0, 7, -15, -200))
+
     def test_central_activation_flags_are_independent_of_ownership(self):
         for active in range(4):
             with self.subTest(active=active):

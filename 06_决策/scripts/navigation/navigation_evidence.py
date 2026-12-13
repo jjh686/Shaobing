@@ -320,6 +320,7 @@ class NavigationEvidenceNode(Node):
                     id=target, kind=point.kind, terrain=TacticalObjective.GROUND, reachable=True,
                     route_verified=True, risk_known=True, risk=risk, travel_time_s=distance / self.speed,
                     x=point.x, y=point.y, radius=radius,
+                    withdrawal_support=(point.kind == TacticalObjective.DEFENCE),
                     self_present=math.dist(xy(pose), (point.x, point.y)) <= radius))
                 oldest = min(oldest, stamp)
             if msg.objectives:
