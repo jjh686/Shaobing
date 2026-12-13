@@ -61,25 +61,28 @@ static uint16_t loader_jam_count         = 0;
 #define FRIC_READY_MIN_TARGET   2000.0f     /* 有效摩擦轮目标下限 aps, 防止 0 目标误判到位 */
 static uint8_t fric_ready                = 0;
 
-/* 摩擦轮起步卡弹检测 -> 拨盘先退半颗弹 + 双摩擦轮 8000 脉冲反转吐弹 (仅起步受阻时触发, 最多 1 次) */
+/* 摩擦轮起步卡弹检测 -> 拨盘先退约1.1颗弹 + 双摩擦轮 8000 脉冲反转吐弹 (仅起步受阻时触发, 最多 1 次) */
 #define FRIC_NORMAL_MAXOUT        10000.0f  /* 常规摩擦轮速度环输出上限 */
 #define FRIC_START_JAM_REF        3000.0f   /* 斜坡达到此转速后开始判起步卡弹 aps */
 #define FRIC_START_JAM_SPEED      1000.0f   /* 低于此转速视为起步受阻 aps */
 #define FRIC_START_JAM_OUT        6000.0f   /* 速度环输出高于此视为高出力堵转 */
 #define FRIC_START_JAM_MS          100.0f   /* 连续受阻多久触发脱困 ms */
-#define FRIC_START_UNJAM_SPEED   (-4000.0f) /* 拨盘退半颗弹速度 aps (-4000 * 0.2s = -800deg ≈ 0.5发) */
-#define FRIC_START_LOADER_LEAD_MS  150.0f   /* 拨盘先退弹腾空间时长 ms, 到点后叠加摩擦轮反转 */
-#define FRIC_START_UNJAM_MS        200.0f   /* 拨盘退半颗弹总时长 ms */
+#define FRIC_START_UNJAM_SPEED   (-5000.0f) /* 拨盘退弹速度 aps (-5000 * 0.38s 扣加速约 -1800deg ≈ 1.1发) */
+#define FRIC_START_LOADER_LEAD_MS  220.0f   /* 拨盘先退弹腾空间时长 ms, 到点后叠加摩擦轮反转 */
+#define FRIC_START_UNJAM_MS        380.0f   /* 拨盘退约1.1颗弹总时长 ms */
 #define FRIC_START_UNJAM_REV_MS    100.0f   /* 拨盘退弹反卡提前结束阈值 ms */
 #define FRIC_UNJAM_PULSE_SPEED   (-6000.0f) /* 摩擦轮脉冲反转目标转速 aps */
-#define FRIC_UNJAM_PULSE_MAXOUT   8000.0f   /* 摩擦轮脉冲反转电流上限 (~9.8A, 直通 C620) */
-#define FRIC_UNJAM_PULSE_MS        200.0f   /* 摩擦轮脉冲反转时长 ms (150~350ms) */
+#define FRIC_UNJAM_PULSE_MAXOUT   8000.0f   /* 摩擦轮脉冲反转/助推电流上限 (~9.8A, 直通 C620) */
+#define FRIC_UNJAM_PULSE_MS        200.0f   /* 摩擦轮脉冲反转时长 ms (220~420ms) */
+#define FRIC_UNJAM_BOOST_SPEED   10000.0f   /* 阶段3 正向助推起速目标 aps (冲过 0~2000 aps 复卡区) */
+#define FRIC_UNJAM_BOOST_MS        250.0f   /* 阶段3 正向助推时长 ms (420~670ms) */
 
 typedef enum
 {
     FRIC_UNJAM_IDLE = 0,     /* 常规 / 监测起步卡弹 */
-    FRIC_UNJAM_LOADER_BACK,  /* 阶段1 (0~150ms): 摩擦轮归0, 拨盘先退半颗弹 */
-    FRIC_UNJAM_FRIC_REV,     /* 阶段2 (150~350ms): 双摩擦轮 8000 脉冲反转吐弹 */
+    FRIC_UNJAM_LOADER_BACK,  /* 阶段1 (0~220ms): 摩擦轮归0, 拨盘先退弹腾空间 */
+    FRIC_UNJAM_FRIC_REV,     /* 阶段2 (220~420ms): 双摩擦轮 8000 脉冲反转吐弹 (拨盘到380ms停) */
+    FRIC_UNJAM_FRIC_BOOST,   /* 阶段3 (420~670ms): 双摩擦轮 8000 正向助推冲过低速区 */
 } fric_unjam_state_e;
 
 static fric_unjam_state_e fric_start_unjam_state = FRIC_UNJAM_IDLE;
@@ -90,6 +93,7 @@ static float   fric_start_unjam_end              = 0.0f;
 static float   fric_start_unjam_rev_ms           = 0.0f;
 static float   fric_start_fric_rev_at            = 0.0f;
 static float   fric_start_fric_rev_end           = 0.0f;
+static float   fric_start_fric_boost_end         = 0.0f;
 
 static void ShootFricSetPulseMode(uint8_t enable)
 {
@@ -428,7 +432,8 @@ void ShootTask()
     /* 紧急停止优先于卡弹退弹, 确保急停档绝对不转并重置斜坡 */
     if (shoot_cmd_recv.shoot_mode == SHOOT_OFF)
     {
-        if (fric_start_unjam_state == FRIC_UNJAM_FRIC_REV)
+        if (fric_start_unjam_state == FRIC_UNJAM_FRIC_REV ||
+            fric_start_unjam_state == FRIC_UNJAM_FRIC_BOOST)
             ShootFricSetPulseMode(0);
         DJIMotorStop(friction_l);
         DJIMotorStop(friction_r);
@@ -472,7 +477,8 @@ void ShootTask()
     /* 关闭摩擦轮时立即终止脱困并恢复常规环路, 重置单次计数 */
     if (shoot_cmd_recv.friction_mode != FRICTION_ON)
     {
-        if (fric_start_unjam_state == FRIC_UNJAM_FRIC_REV)
+        if (fric_start_unjam_state == FRIC_UNJAM_FRIC_REV ||
+            fric_start_unjam_state == FRIC_UNJAM_FRIC_BOOST)
             ShootFricSetPulseMode(0);
         fric_start_unjam_state  = FRIC_UNJAM_IDLE;
         fric_start_unjam_done   = 0;
@@ -518,7 +524,7 @@ void ShootTask()
             DJIMotorSetRef(loader, 0.0f);
         }
 
-        /* 摩擦轮两阶段控制 */
+        /* 摩擦轮三阶段控制 */
         if (fric_start_unjam_state == FRIC_UNJAM_LOADER_BACK)
         {
             if (now < fric_start_fric_rev_at)
@@ -534,7 +540,7 @@ void ShootTask()
                 DJIMotorSetRef(friction_r, FRIC_UNJAM_PULSE_SPEED);
             }
         }
-        else /* FRIC_UNJAM_FRIC_REV */
+        else if (fric_start_unjam_state == FRIC_UNJAM_FRIC_REV)
         {
             if (now < fric_start_fric_rev_end)
             {
@@ -543,10 +549,31 @@ void ShootTask()
             }
             else
             {
+                fric_start_unjam_state = FRIC_UNJAM_FRIC_BOOST;
+                DJIMotorRequestSpeedReset(friction_l, 0);
+                DJIMotorRequestSpeedReset(friction_r, 0);
+                DJIMotorSetRef(friction_l, FRIC_UNJAM_BOOST_SPEED);
+                DJIMotorSetRef(friction_r, FRIC_UNJAM_BOOST_SPEED);
+            }
+        }
+        else /* FRIC_UNJAM_FRIC_BOOST */
+        {
+            if (now < fric_start_fric_boost_end)
+            {
+                DJIMotorSetRef(friction_l, FRIC_UNJAM_BOOST_SPEED);
+                DJIMotorSetRef(friction_r, FRIC_UNJAM_BOOST_SPEED);
+            }
+            else
+            {
+                const float cur_l = friction_l ? fabsf(friction_l->measure.speed_aps) : 0.0f;
+                const float cur_r = friction_r ? fabsf(friction_r->measure.speed_aps) : 0.0f;
+                float cur_min = (cur_l < cur_r) ? cur_l : cur_r;
+                if (cur_min > FRIC_UNJAM_BOOST_SPEED)
+                    cur_min = FRIC_UNJAM_BOOST_SPEED;
                 ShootFricSetPulseMode(0);
-                fric_ref_ramp          = 0.0f;
-                DJIMotorSetRef(friction_l, 0.0f);
-                DJIMotorSetRef(friction_r, 0.0f);
+                fric_ref_ramp          = cur_min;
+                DJIMotorSetRef(friction_l, fric_ref_ramp);
+                DJIMotorSetRef(friction_r, fric_ref_ramp);
                 fric_start_unjam_state = FRIC_UNJAM_IDLE;
                 loader_stall_ms        = 0.0f;
                 loader_grace_end       = now + LOADER_GRACE_MS;
@@ -635,10 +662,11 @@ void ShootTask()
                 fric_start_loader_done  = 0;
                 fric_start_jam_ms       = 0.0f;
                 fric_start_unjam_rev_ms = 0.0f;
-                fric_start_unjam_end    = now + FRIC_START_UNJAM_MS;
-                fric_start_fric_rev_at  = now + FRIC_START_LOADER_LEAD_MS;
-                fric_start_fric_rev_end = now + FRIC_START_LOADER_LEAD_MS + FRIC_UNJAM_PULSE_MS;
-                fric_ref_ramp           = 0.0f;
+                fric_start_unjam_end      = now + FRIC_START_UNJAM_MS;
+                fric_start_fric_rev_at    = now + FRIC_START_LOADER_LEAD_MS;
+                fric_start_fric_rev_end   = now + FRIC_START_LOADER_LEAD_MS + FRIC_UNJAM_PULSE_MS;
+                fric_start_fric_boost_end = fric_start_fric_rev_end + FRIC_UNJAM_BOOST_MS;
+                fric_ref_ramp             = 0.0f;
                 DJIMotorRequestSpeedReset(loader, 0);
                 DJIMotorRequestSpeedReset(friction_l, 0);
                 DJIMotorRequestSpeedReset(friction_r, 0);
