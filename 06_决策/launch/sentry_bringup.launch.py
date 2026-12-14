@@ -63,6 +63,7 @@ def setup(context):
     planner = value('planner_action') or prefix + '/decision_route/compute_path_to_pose'
     start_vision = value('start_vision') == 'true'
     vision_usb = value('vision_usb') == 'true'
+    respawn = value('use_respawn') == 'true'
 
     if not live and (execute or connect or referee or keepout_map):
         raise RuntimeError('External preview accepts navigation and vision observations only')
@@ -133,6 +134,7 @@ def setup(context):
 
     nodes.append(Node(
         package='rm2027_decision', executable='navigation_evidence.py', namespace='decision2027',
+        respawn=respawn, respawn_delay=2.0,
         parameters=[{
             'use_sim_time': ros_time,
             'tasks_file': tasks,
@@ -154,6 +156,7 @@ def setup(context):
         'tree_file': value('tree_file') or str(share / 'behavior_trees' / 'intents.xml'),
         'navigation_backend': 'live' if live else 'fixed_map',
         'navigation_action': prefix + '/navigate_to_pose',
+        'use_respawn': value('use_respawn'),
     }))
     if start_vision:
         try:
@@ -167,12 +170,21 @@ def setup(context):
                   value('odometry_topic') or ('/live/odometry' if live else prefix + '/odometry'),
                   prefix + '/navigate_to_pose/_action/status']
         topics += ['/decision2027/' + name for name in (
-            'state', 'navigation_evidence', 'intent', 'navigation_status', 'vision_mode_request')]
+            'state', 'navigation_evidence', 'intent', 'navigation_status',
+            'vision_mode_request', 'chassis_mode_request')]
         if live:
             topics += ['/live/scan', '/diagnostics', '/measured_velocity']
         if value('record_lidar') == 'true':
             topics += [prefix + '/livox/lidar', prefix + '/livox/imu']
         nodes.append(record_diagnostics(bag, topics, simulated))
+    if value('auto_record_bag') == 'true':
+        nodes.append(Node(
+            package='rm2027_decision', executable='match_bag_recorder.py', namespace='decision2027',
+            respawn=respawn, respawn_delay=2.0,
+            parameters=[{
+                'use_sim_time': ros_time,
+                'output_dir': value('auto_record_dir'),
+            }], output='screen'))
     return nodes
 
 
@@ -204,6 +216,10 @@ def generate_launch_description():
         DeclareLaunchArgument('robot_urdf', default_value=''),
         DeclareLaunchArgument('robot_model', default_value='none', choices=['none', 'offline']),
         DeclareLaunchArgument('record_bag', default_value='', description='New directory for diagnostic ROS bag'),
+        DeclareLaunchArgument('auto_record_bag', default_value='false', choices=['true', 'false'],
+                              description='Auto-record ROS bag on referee 5s countdown/running'),
+        DeclareLaunchArgument('auto_record_dir', default_value='',
+                              description='Directory for auto-recorded match bags (default ~/rm_match_bags)'),
         DeclareLaunchArgument('record_lidar', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('odometry_topic', default_value=''),
         DeclareLaunchArgument('tasks_file', default_value=''),
@@ -218,5 +234,6 @@ def generate_launch_description():
         DeclareLaunchArgument('output_dir', default_value=''),
         DeclareLaunchArgument('host_ip', default_value='192.168.1.50'),
         DeclareLaunchArgument('lidar_ip', default_value='192.168.1.106'),
+        DeclareLaunchArgument('use_respawn', default_value='true', choices=['true', 'false']),
         OpaqueFunction(function=setup),
     ])

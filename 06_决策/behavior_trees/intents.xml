@@ -3,10 +3,14 @@
   <BehaviorTree ID="RM2027Intents">
     <Sequence name="OnboardTaskLoop">
       <ReadState name="ReadNormalizedState" state="{normalized_state}"/>
-      <!-- Policy::evaluate 在 policy.hpp 中按优先级判定，并维护补给和守点的历史状态。增加：双方控制度与余时排序、红蓝补给点过滤、队友相对位置补位、复杂血量情形。
-           WaitState / WaitGame / LocalizationLost 等待有效输入、开赛或定位。
-           WaitPlan 等待可执行方案。Resupply / Hold / Cover / Capture / Patrol 表达明确任务。 -->
-      <SelectIntent name="Evaluate2027TaskPriority" state="{normalized_state}" intent="{task_intent}"/>
+      <Fallback name="RMUL3V3PriorityFallback">
+        <CheckMatchGates name="GateAndHealthCheck" state="{normalized_state}" intent="{task_intent}"/>
+        <EvaluateRecovery name="WeaknessOrLowHpRecovery" state="{normalized_state}" intent="{task_intent}"/>
+        <EvaluateHold name="HoldOrReturnToGuard" state="{normalized_state}" intent="{task_intent}"/>
+        <EvaluateCover name="VacancyOrAllyCover" state="{normalized_state}" intent="{task_intent}"/>
+        <EvaluateCapture name="CaptureCentralOrGroundZone" state="{normalized_state}" intent="{task_intent}"/>
+        <EvaluatePatrolOrWait name="ExplicitPatrolOrWaitPlan" state="{normalized_state}" intent="{task_intent}"/>
+      </Fallback>
       <PublishIntent name="PublishTaskIntent" intent="{task_intent}"/>
     </Sequence>
   </BehaviorTree>
@@ -14,9 +18,33 @@
     <Action ID="ReadState">
       <output_port name="state" type="rm2027_decision::State">已校验时效的裁判、定位、任务证据和队友状态</output_port>
     </Action>
+    <Action ID="CheckMatchGates">
+      <input_port name="state" type="rm2027_decision::State">本轮归一化状态</input_port>
+      <output_port name="intent" type="rm2027_decision::Intent">门控/死亡/失联保护意图</output_port>
+    </Action>
+    <Action ID="EvaluateRecovery">
+      <input_port name="state" type="rm2027_decision::State">本轮归一化状态</input_port>
+      <output_port name="intent" type="rm2027_decision::Intent">复活解虚弱或低血补给意图</output_port>
+    </Action>
+    <Action ID="EvaluateHold">
+      <input_port name="state" type="rm2027_decision::State">本轮归一化状态</input_port>
+      <output_port name="intent" type="rm2027_decision::Intent">持续守点或被推离返岗意图</output_port>
+    </Action>
+    <Action ID="EvaluateCover">
+      <input_port name="state" type="rm2027_decision::State">本轮归一化状态</input_port>
+      <output_port name="intent" type="rm2027_decision::Intent">空岗补位或掩护撤退队友意图</output_port>
+    </Action>
+    <Action ID="EvaluateCapture">
+      <input_port name="state" type="rm2027_decision::State">本轮归一化状态</input_port>
+      <output_port name="intent" type="rm2027_decision::Intent">占领中央区或平地控制区意图</output_port>
+    </Action>
+    <Action ID="EvaluatePatrolOrWait">
+      <input_port name="state" type="rm2027_decision::State">本轮归一化状态</input_port>
+      <output_port name="intent" type="rm2027_decision::Intent">显式巡逻或 WaitPlan 兜底意图</output_port>
+    </Action>
     <Action ID="SelectIntent">
       <input_port name="state" type="rm2027_decision::State">本轮归一化状态</input_port>
-      <output_port name="intent" type="rm2027_decision::Intent">模式、原因与可选任务 ID</output_port>
+      <output_port name="intent" type="rm2027_decision::Intent">模式、原因与可选任务 ID（兼容旧单节点树）</output_port>
     </Action>
     <Action ID="PublishIntent">
       <input_port name="intent" type="rm2027_decision::Intent">交给导航桥接器的等待或任务意图</input_port>

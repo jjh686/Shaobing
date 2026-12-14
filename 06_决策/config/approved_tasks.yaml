@@ -9,5 +9,6 @@ objectives:
   - {id: red_supply, kind: recovery, x: -4.75, y: 3.0, yaw: 0.0}
   - {id: blue_supply, kind: recovery, x: 4.75, y: -3.0, yaw: 3.1415926535}
   - {id: central_zone, kind: zone, x: 0.0, y: 0.0, yaw: 0.0}
-  - {id: red_highland, kind: zone, x: -2.5, y: 0.8, yaw: 0.0}
-  - {id: blue_highland, kind: zone, x: 2.5, y: -0.8, yaw: 0.0}
+  # 当前 3V3 车辆不支持上高地，保留平地补给点与中央控制区；高地坐标暂注释禁用：
+  # - {id: red_highland, kind: zone, x: -2.5, y: 0.8, yaw: 0.0}
+  # - {id: blue_highland, kind: zone, x: 2.5, y: -0.8, yaw: 0.0}

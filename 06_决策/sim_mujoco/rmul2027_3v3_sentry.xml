@@ -1,0 +1,84 @@
+<mujoco model="rmul2027_3v3_sentry">
+  <compiler angle="radian" coordinate="local" inertiafromgeom="true"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <headlight diffuse="0.75 0.75 0.75" ambient="0.38 0.38 0.38" specular="0.1 0.1 0.1"/>
+  </visual>
+
+  <asset>
+    <mesh name="rmul2027_arena" file="RMUL2027_3V3_V1.0.0.obj"/>
+    <material name="arena_mat" rgba="0.74 0.76 0.80 1" specular="0.25" shininess="0.3"/>
+    <material name="red_supply_mat" rgba="0.88 0.20 0.20 0.35"/>
+    <material name="blue_supply_mat" rgba="0.20 0.45 0.92 0.35"/>
+    <material name="central_zone_mat" rgba="0.95 0.78 0.18 0.35"/>
+    <material name="chassis_mat" rgba="0.14 0.16 0.20 1"/>
+    <material name="armor_red_mat" rgba="0.92 0.16 0.16 1"/>
+    <material name="gimbal_mat" rgba="0.22 0.55 0.85 1"/>
+    <material name="lidar_mat" rgba="0.10 0.80 0.55 1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 8" dir="0 0 -1" diffuse="0.9 0.9 0.9"/>
+    <light pos="-4 3 5" dir="0.3 -0.2 -1" diffuse="0.45 0.45 0.45"/>
+
+    <!-- 官方 RMUL 2027 3V3 场地模型 (由 RMUL2027_3V3_V1.0.0.stp 导出, 内场地面 z=0) -->
+    <geom name="rmul2027_official_arena" type="mesh" mesh="rmul2027_arena" material="arena_mat" contype="0" conaffinity="0"/>
+
+    <!-- 平滑支撑地面 + 由官方场地网格提取的精确障碍碰撞盒 (按键盘 3 键可切换显示) -->
+    <geom name="arena_floor_col" type="plane" size="6.3 4.3 0.05" rgba="0 0 0 0" friction="0.8 0.01 0.01"/>
+    <include file="arena_colliders.xml"/>
+
+    <!-- 决策任务点位半透明高亮 (仅视觉标示，与 approved_tasks.yaml 对齐) -->
+    <geom name="red_supply_zone" type="box" pos="-4.75 3.0 0.004" size="1.25 1.0 0.004" material="red_supply_mat" contype="0" conaffinity="0"/>
+    <geom name="blue_supply_zone" type="box" pos="4.75 -3.0 0.004" size="1.25 1.0 0.004" material="blue_supply_mat" contype="0" conaffinity="0"/>
+    <geom name="central_control_zone" type="cylinder" pos="0 0 0.005" size="1.15 0.005" material="central_zone_mat" contype="0" conaffinity="0"/>
+
+    <!-- 烧饼哨兵机器人 (尺寸参考 offline_geometry.yaml；原点设为场地中心，qpos[0..1]即世界坐标) -->
+    <body name="sentry_base" pos="0 0 0">
+      <joint name="chassis_x" type="slide" axis="1 0 0" range="-5.6 5.6" damping="18"/>
+      <joint name="chassis_y" type="slide" axis="0 1 0" range="-3.6 3.6" damping="18"/>
+      <joint name="chassis_yaw" type="hinge" axis="0 0 1" damping="2.5"/>
+
+      <!-- 底盘主体 0.52 x 0.64 x 0.20 m -->
+      <geom name="chassis_body" type="box" pos="0 0 0.13" size="0.26 0.32 0.10" mass="8.0" material="chassis_mat"/>
+      <!-- 前后左右装甲板指示 (红方) -->
+      <geom name="armor_front" type="box" pos="0.27 0 0.13" size="0.015 0.11 0.06" material="armor_red_mat" contype="0" conaffinity="0"/>
+      <geom name="armor_back"  type="box" pos="-0.27 0 0.13" size="0.015 0.11 0.06" material="armor_red_mat" contype="0" conaffinity="0"/>
+      <geom name="armor_left"  type="box" pos="0 0.33 0.13" size="0.11 0.015 0.06" material="armor_red_mat" contype="0" conaffinity="0"/>
+      <geom name="armor_right" type="box" pos="0 -0.33 0.13" size="0.11 0.015 0.06" material="armor_red_mat" contype="0" conaffinity="0"/>
+
+      <!-- 顶部固定 MID-360 雷达 -->
+      <geom name="mid360_lidar" type="cylinder" pos="0.06 0.05 0.36" size="0.035 0.03" material="lidar_mat" contype="0" conaffinity="0"/>
+
+      <!-- 云台 Yaw -->
+      <body name="gimbal_yaw_link" pos="0.0 0.08 0.24">
+        <joint name="gimbal_yaw" type="hinge" axis="0 0 1" damping="0.4"/>
+        <geom name="yaw_mount_geom" type="box" pos="0 0 0" size="0.075 0.07 0.025" mass="0.6" material="gimbal_mat"/>
+
+        <!-- 云台 Pitch -->
+        <body name="gimbal_pitch_link" pos="0 0 0.05">
+          <joint name="gimbal_pitch" type="hinge" axis="0 1 0" range="-0.7 0.7" damping="0.2"/>
+          <geom name="pitch_mount_geom" type="box" pos="0 0 0" size="0.05 0.05 0.035" mass="0.3" material="gimbal_mat"/>
+          <geom name="barrel" type="cylinder" pos="0.14 0 0" euler="0 1.5708 0" size="0.012 0.12" material="chassis_mat" contype="0" conaffinity="0"/>
+          <geom name="front_camera" type="box" pos="0.07 0 0.02" size="0.02 0.025 0.02" material="lidar_mat" contype="0" conaffinity="0"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <velocity name="chassis_vx" joint="chassis_x" kv="45" ctrlrange="-2.0 2.0"/>
+    <velocity name="chassis_vy" joint="chassis_y" kv="45" ctrlrange="-2.0 2.0"/>
+    <velocity name="chassis_spin_wz" joint="chassis_yaw" kv="15" ctrlrange="-10.0 10.0"/>
+    <position name="gimbal_yaw_cmd" joint="gimbal_yaw" kp="12" ctrlrange="-3.14 3.14"/>
+    <position name="gimbal_pitch_cmd" joint="gimbal_pitch" kp="12" ctrlrange="-0.7 0.7"/>
+  </actuator>
+
+  <keyframe>
+    <key name="start_red_supply" qpos="-4.75 3.0 0.0 0.0 0.0" ctrl="0 0 0 0 0"/>
+    <key name="hold_central_spin" qpos="0.0 0.0 0.0 0.0 0.0" ctrl="0 0 6.0 0 0"/>
+    <key name="cover_mid_ground" qpos="-1.5 1.8 0.0 0.4 -0.1" ctrl="0 0 3.0 0.4 -0.1"/>
+  </keyframe>
+</mujoco>

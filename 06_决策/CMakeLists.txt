@@ -39,10 +39,13 @@ if(BUILD_TESTING)
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/vision_feedback_test.py")
   add_test(NAME rm2027_sentry_bringup
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/sentry_bringup_test.py")
+  add_test(NAME rm2027_match_bag_recorder
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/match_bag_recorder_test.py")
 endif()
 install(TARGETS rm2027_tree DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS
   scripts/adapters/referee_state_adapter.py
+  scripts/adapters/match_bag_recorder.py
   scripts/navigation/intent_nav_bridge.py
   scripts/navigation/navigation_evidence.py
   scripts/run_sentry_bringup.sh

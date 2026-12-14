@@ -1,6 +1,23 @@
 # 离线 Gazebo 手动场景。修改并保存后，正在运行的场景会自动读取。
-phase: waiting       # waiting：未开局，running：已开局
-hp: 400              # 本车当前血量
-max_hp: 400          # 本车血量上限
-localization: true   # false：中断决策侧定位输入
-patrol: [0.0, 0.0]   # 练习巡逻点 [x, y]，地图中心；修改后需重启场景
+phase: waiting         # waiting：未开局，running：已开局
+hp: 400                # 本车当前血量
+max_hp: 400            # 本车血量上限
+localization: true     # false：中断决策侧定位输入
+
+# 队友与控制度（0x0003 / 0x020B / 0x0101）
+heavy_hp: 450          # 己方重装血量（<135低血，0为战亡）
+infantry_hp: 350       # 己方步兵血量（<105低血，0为战亡）
+heavy_pos: [-2.0, 1.5] # 重装坐标 [x, y]（地图中心系）
+infantry_pos: [0.0, 0.0] # 步兵坐标 [x, y]（在中央区内会避让不抢）
+ally_control: 600      # 己方累计控制度
+enemy_control: 600     # 对方累计控制度
+stage_remaining_s: 240 # 比赛剩余时间（<=25且落后时低血阈值降至15%）
+central_owner: neutral # neutral：中立，ally：己方，enemy：敌方
+
+# 热量、弹药、受击与补给卡（0x0202 / 0x0208 / 0x0206 / 0x0209）
+heat: 0                # 当前枪口热量（上限 260，>=251 自动禁射）
+ammo: 750              # 剩余允许发弹量
+hurt: false            # true：触发受击警觉（vision=alert, chassis=spin）
+supply_rfid: false     # true：检测到己方补给区 RFID（可解除复活虚弱）
+
+patrol: [-2.5, 2.0]    # 练习巡逻点 [x, y]（与中央区错开）；修改后需重启场景

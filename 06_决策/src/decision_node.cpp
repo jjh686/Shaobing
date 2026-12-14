@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // New entry using the FZSD/COD ROS -> blackboard -> BT -> intent architecture.
 #include <behaviortree_cpp/bt_factory.h>
+#if __has_include(<behaviortree_cpp/loggers/groot2_publisher.h>)
+#include <behaviortree_cpp/loggers/groot2_publisher.h>
+#define RM2027_HAS_GROOT2 1
+#else
+#define RM2027_HAS_GROOT2 0
+#endif
 #include <rclcpp/rclcpp.hpp>
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rm2027_decision/msg/decision_intent.hpp>
@@ -37,11 +43,35 @@ public:
     : BT::SyncActionNode(name,cfg), ctx_(std::move(ctx)) {}
   static BT::PortsList providedPorts() { return {BT::OutputPort<State>("state")}; }
   BT::NodeStatus tick() override {
+    ctx_->policy.begin_tick(ctx_->state);
     setOutput("state",ctx_->state);
     return BT::NodeStatus::SUCCESS;
   }
 private:
   std::shared_ptr<Context> ctx_;
+};
+
+template<typename Fn>
+class BranchIntentNode : public BT::SyncActionNode {
+public:
+  BranchIntentNode(const std::string & name, const BT::NodeConfig & cfg,
+                   std::shared_ptr<Context> ctx, Fn fn)
+    : BT::SyncActionNode(name,cfg), ctx_(std::move(ctx)), fn_(std::move(fn)) {}
+  static BT::PortsList providedPorts() {
+    return {BT::InputPort<State>("state"),BT::OutputPort<Intent>("intent")};
+  }
+  BT::NodeStatus tick() override {
+    const auto state = getInput<State>("state");
+    if (!state) throw BT::RuntimeError("Missing normalized state");
+    auto out = fn_(ctx_->policy, state.value());
+    if (!out) return BT::NodeStatus::FAILURE;
+    ctx_->intent = *out;
+    setOutput("intent",ctx_->intent);
+    return BT::NodeStatus::SUCCESS;
+  }
+private:
+  std::shared_ptr<Context> ctx_;
+  Fn fn_;
 };
 
 class SelectIntent : public BT::SyncActionNode {
@@ -69,10 +99,11 @@ public:
   using ModePublisher = rclcpp::Publisher<std_msgs::msg::String>;
   PublishIntent(const std::string & name, const BT::NodeConfig & cfg,
                 Publisher::SharedPtr pub, ModePublisher::SharedPtr mode_pub,
+                ModePublisher::SharedPtr chassis_pub,
                 rclcpp::Clock::SharedPtr clock,
                 std::shared_ptr<Context> ctx)
     : BT::SyncActionNode(name,cfg),pub_(std::move(pub)),mode_pub_(std::move(mode_pub)),
-      clock_(std::move(clock)), ctx_(std::move(ctx)) {}
+      chassis_pub_(std::move(chassis_pub)),clock_(std::move(clock)), ctx_(std::move(ctx)) {}
   static BT::PortsList providedPorts() { return {BT::InputPort<Intent>("intent")}; }
   BT::NodeStatus tick() override {
     const auto result = getInput<Intent>("intent");
@@ -87,15 +118,20 @@ public:
     out.coverage_requested = in.coverage_requested;
     out.vision_status = ctx_->vision_status;
     out.vision_mode_request = in.vision_mode_request;
+    out.chassis_mode_request = in.chassis_mode_request.empty() ? "normal" : in.chassis_mode_request;
     pub_->publish(out);
     std_msgs::msg::String mode;
     mode.data = in.vision_mode_request.empty() ? "idle" : in.vision_mode_request;
     mode_pub_->publish(mode);
+    std_msgs::msg::String chassis;
+    chassis.data = out.chassis_mode_request;
+    chassis_pub_->publish(chassis);
     return BT::NodeStatus::SUCCESS;
   }
 private:
   Publisher::SharedPtr pub_;
   ModePublisher::SharedPtr mode_pub_;
+  ModePublisher::SharedPtr chassis_pub_;
   rclcpp::Clock::SharedPtr clock_;
   std::shared_ptr<Context> ctx_;
 };
@@ -118,24 +154,52 @@ public:
     cfg.max_task_risk = fixedParameter<double>("max_task_risk",0.50);
     cfg.max_recovery_risk = fixedParameter<double>("max_recovery_risk",0.50);
     cfg.cautious_capture_risk = fixedParameter<double>("cautious_capture_risk",0.25);
+    cfg.heat_margin = fixedParameter<double>("heat_margin",10.0);
+    const int64_t endgame_s = fixedParameter<int64_t>("endgame_remaining_s",25);
+    if (endgame_s < 0) throw std::invalid_argument("endgame_remaining_s >= 0 required");
+    cfg.endgame_remaining_s = static_cast<unsigned>(endgame_s);
+    cfg.endgame_low_hp_ratio = fixedParameter<double>("endgame_low_hp_ratio",0.15);
+    const int64_t groot2_port = fixedParameter<int64_t>("groot2_port",1667);
+    if (groot2_port < 0 || groot2_port > 65535) throw std::invalid_argument("groot2_port must be in [0, 65535]");
     config_=cfg;
     ctx_ = std::make_shared<Context>(cfg);
     pub_ = create_publisher<msg::DecisionIntent>("intent",rclcpp::QoS(1));
     mode_pub_ = create_publisher<std_msgs::msg::String>("vision_mode_request",rclcpp::QoS(1));
+    chassis_pub_ = create_publisher<std_msgs::msg::String>("chassis_mode_request",rclcpp::QoS(1));
     sub_ = create_subscription<WireState>("state",rclcpp::QoS(1).best_effort(),
       [this](WireState::ConstSharedPtr data) { receive(*data); });
     factory_.registerBuilder<ReadState>("ReadState",[this](const auto & n,const auto & c) {
       return std::make_unique<ReadState>(n,c,ctx_);
     });
+    auto reg_branch = [this](const char * id, auto fn) {
+      using NodeT = BranchIntentNode<decltype(fn)>;
+      factory_.registerBuilder<NodeT>(id,[this,fn](const auto & n,const auto & c) {
+        return std::make_unique<NodeT>(n,c,ctx_,fn);
+      });
+    };
+    reg_branch("CheckMatchGates", [](Policy & p, const State & s) { return p.check_gates(s); });
+    reg_branch("EvaluateRecovery", [](Policy & p, const State & s) { return p.evaluate_recovery(s); });
+    reg_branch("EvaluateHold", [](Policy & p, const State & s) { return p.evaluate_hold(s); });
+    reg_branch("EvaluateCover", [](Policy & p, const State & s) { return p.evaluate_cover(s); });
+    reg_branch("EvaluateCapture", [](Policy & p, const State & s) { return p.evaluate_capture(s); });
+    reg_branch("EvaluatePatrolOrWait", [](Policy & p, const State & s) -> std::optional<Intent> {
+      return p.evaluate_patrol_or_wait(s);
+    });
     factory_.registerBuilder<SelectIntent>("SelectIntent",[this](const auto & n,const auto & c) {
       return std::make_unique<SelectIntent>(n,c,ctx_);
     });
     factory_.registerBuilder<PublishIntent>("PublishIntent",[this](const auto & n,const auto & c) {
-      return std::make_unique<PublishIntent>(n,c,pub_,mode_pub_,get_clock(),ctx_);
+      return std::make_unique<PublishIntent>(n,c,pub_,mode_pub_,chassis_pub_,get_clock(),ctx_);
     });
     const auto file = fixedParameter<std::string>("tree_file","");
     if (file.empty()) throw std::invalid_argument("tree_file required; use intents.launch.py");
     tree_ = factory_.createTreeFromFile(file);
+#if RM2027_HAS_GROOT2
+    if (groot2_port > 0) {
+      groot2_pub_ = std::make_unique<BT::Groot2Publisher>(tree_, static_cast<unsigned>(groot2_port));
+      RCLCPP_INFO(get_logger(), "Groot2 publisher listening on port %ld", static_cast<long>(groot2_port));
+    }
+#endif
     timer_ = create_wall_timer(std::chrono::milliseconds(100),[this] { tick(); });
     RCLCPP_INFO(get_logger(),"Intent inspection only: profile=%s, enabled=%d",profile.c_str(),enabled_);
   }
@@ -287,10 +351,14 @@ private:
   std::shared_ptr<Context> ctx_;
   BT::BehaviorTreeFactory factory_;
   BT::Tree tree_;
+#if RM2027_HAS_GROOT2
+  std::unique_ptr<BT::Groot2Publisher> groot2_pub_;
+#endif
   rclcpp::Publisher<msg::DecisionIntent>::SharedPtr pub_;
   rclcpp::Subscription<WireState>::SharedPtr sub_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr mode_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr chassis_pub_;
   std::array<SourceProgress,14> sources_{};
   std::optional<WireState> sample_;
   std::optional<Steady::time_point> received_;

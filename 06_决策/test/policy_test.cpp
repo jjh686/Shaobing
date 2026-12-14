@@ -177,6 +177,13 @@ void test_rmul_3v3()
     result = policy.evaluate(state);
     assert(result.mode == Mode::Patrol && !result.fire_allowed && !result.free_revive_requested);
   }
+  // Reserve one 17mm shot (10 heat) before allowing fire.
+  state = ready();
+  state.heat_limit = 260;
+  state.heat = 250;
+  assert(policy.evaluate(state).fire_allowed);
+  state.heat = 255;
+  assert(!policy.evaluate(state).fire_allowed);
 
   state = ready();
   state.objectives = {objective("unknown", ObjectiveKind::Zone, 0),
@@ -251,6 +258,12 @@ void test_team_matrix_and_hysteresis()
   assert(out.team_situation.find("heavy=dead") != std::string::npos);
   s.heavy.hp = 100; s.heavy.life_state_valid = false;
   assert(p.evaluate(s).team_situation.find("heavy=alive") != std::string::npos);
+  // Alive teammate (without max_hp) standing in a zone still prevents duplicate Capture.
+  s.heavy.position_fresh = true;
+  s.heavy.x = s.objectives[0].x;
+  s.heavy.y = s.objectives[0].y;
+  assert(p.evaluate(s).mode == Mode::WaitPlan);
+  s.heavy.position_fresh = false;
   s.heavy.life_state_valid = true; s.heavy.weakened = true;
   assert(p.evaluate(s).team_situation.find("heavy=weakened") != std::string::npos);
   s.heavy.health_fresh = false;
@@ -448,7 +461,70 @@ void test_control_side_and_relative_cover()
   s = ready();
   s.hurt_fresh = true;
   out = p.evaluate(s);
-  assert(out.mode == Mode::Patrol && out.vision_mode_request == "alert");
+  assert(out.mode == Mode::Patrol && out.vision_mode_request == "alert" &&
+         out.chassis_mode_request == "spin");
+
+  // Anti-stationing chassis_mode_request & 6-branch split equivalence check.
+  {
+    Policy split_p(Config{Profile::Rmul3v3});
+    auto eval_split = [&](const State & st) {
+      split_p.begin_tick(st);
+      if (auto r = split_p.check_gates(st)) return *r;
+      if (auto r = split_p.evaluate_recovery(st)) return *r;
+      if (auto r = split_p.evaluate_hold(st)) return *r;
+      if (auto r = split_p.evaluate_cover(st)) return *r;
+      if (auto r = split_p.evaluate_capture(st)) return *r;
+      return split_p.evaluate_patrol_or_wait(st);
+    };
+    State st = ready();
+    auto r1 = eval_split(st);
+    assert(r1.mode == Mode::Patrol && r1.chassis_mode_request == "normal");
+    st.objectives.push_back(objective("central_zone", ObjectiveKind::Zone, 1));
+    r1 = eval_split(st);
+    assert(r1.mode == Mode::Capture && r1.chassis_mode_request == "spin");
+    st.objectives.back().owner = 2;
+    st.objectives.back().maintain_required = true;
+    st.objectives.back().self_present = true;
+    r1 = eval_split(st);
+    assert(r1.mode == Mode::Hold && r1.chassis_mode_request == "spin");
+    st.hp = 50;
+    r1 = eval_split(st);
+    assert(r1.mode == Mode::Resupply && r1.chassis_mode_request == "normal");
+  }
+}
+void test_endgame_losing_hp_threshold()
+{
+  Policy p(Config{Profile::Rmul3v3});
+  State s = ready();
+  s.objectives.push_back(objective("central_zone", ObjectiveKind::Zone, 1));
+  s.control_fresh = true;
+  s.ally_control = 500;
+  s.enemy_control = 550;
+
+  // 1. 常规阶段 (120s)：25% 血量 (100/400) 触发补给并锁住滞回
+  s.stage_remaining_s = 120;
+  s.hp = 100;
+  assert(p.evaluate(s).mode == Mode::Resupply);
+
+  // 2. 终局落后 (20s <= 25s)：25% 血量 (>= 15%) 解除滞回锁，抢占中央区并开小陀螺
+  s.stage_remaining_s = 20;
+  auto out = p.evaluate(s);
+  assert(out.mode == Mode::Capture && out.target == "central_zone" &&
+         out.chassis_mode_request == "spin");
+
+  // 3. 终局落后但极残血 (50/400 = 12.5% < 15%)：仍回补给避免阵亡扣 10 控制度
+  s.hp = 50;
+  assert(p.evaluate(s).mode == Mode::Resupply);
+
+  // 4. 终局落后但处于复活虚弱：仍强制回补给区刷 RFID
+  s.hp = 100;
+  s.weakened = true;
+  assert(p.evaluate(s).mode == Mode::Resupply);
+
+  // 5. 终局领先 (580 > 500)：恢复常规 30% 稳健补给策略
+  s.weakened = false;
+  s.ally_control = 580;
+  assert(p.evaluate(s).mode == Mode::Resupply);
 }
 }  // namespace
 
@@ -478,6 +554,14 @@ int main()
   test_coverage_and_occupancy();
   test_routes_risk_and_no_map();
   test_control_side_and_relative_cover();
+  test_endgame_losing_hp_threshold();
+  {
+    Config bad{Profile::Rmul3v3};
+    bad.endgame_low_hp_ratio = 0.35;  // > low_hp_ratio (0.30)
+    expect_invalid(bad);
+    bad.endgame_low_hp_ratio = 0.0;
+    expect_invalid(bad);
+  }
   assert(std::string(mode_name(Mode::Resupply)) == "Resupply");
   assert(std::string(mode_name(static_cast<Mode>(99))) == "Unknown");
   return 0;

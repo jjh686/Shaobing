@@ -2,6 +2,7 @@
 #define RM2027_DECISION__POLICY_HPP_
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -22,6 +23,9 @@ struct Config
   double low_hp_ratio = .3;
   double resume_hp_ratio = .8;
   double max_task_risk = .5, max_recovery_risk = .5, cautious_capture_risk = .25;
+  double heat_margin = 10.0;
+  unsigned endgame_remaining_s = 25;
+  double endgame_low_hp_ratio = 0.15;
 };
 
 enum class Terrain { Ground = 0, Highland = 1, Tunnel = 2 };
@@ -80,6 +84,8 @@ struct Intent
   bool coverage_requested = false;
   // Advisory only: idle, search, track or alert. Not a gimbal or MCU command.
   std::string vision_mode_request{};
+  // Advisory only: normal or spin (anti-stationing spin on Hold/Capture/Hurt).
+  std::string chassis_mode_request{};
 };
 
 inline const char * mode_name(Mode mode)
@@ -121,94 +127,119 @@ public:
     }
     if (config_.cautious_capture_risk > config_.max_task_risk)
       throw std::invalid_argument("Cautious capture risk must not exceed the normal task budget");
+    if (!std::isfinite(config_.heat_margin) || config_.heat_margin < 0)
+      throw std::invalid_argument("Heat margin must be finite and >= 0");
+    if (!std::isfinite(config_.endgame_low_hp_ratio) ||
+      config_.endgame_low_hp_ratio <= 0 ||
+      config_.endgame_low_hp_ratio > config_.low_hp_ratio)
+    {
+      throw std::invalid_argument("Require finite 0 < endgame_low_hp_ratio <= low_hp_ratio");
+    }
   }
 
-  Intent evaluate(const State & state)
+  void begin_tick(const State & state)
   {
-    // 按优先级检查条件，命中后返回本轮意图。
-    const Health heavy = health(state.heavy, heavy_progress_);
-    const Health infantry = health(state.infantry, infantry_progress_);
-    auto emit = [&](Mode mode, const std::string & reason, const std::string & target = "",
-      bool fire = false, bool recovery = false, bool coverage = false) {
-        Intent out{mode, reason, target};
-        out.fire_allowed = fire;
-        out.team_situation = situation(heavy, infantry, recovery,
-          valid_hp(state.hp, state.max_hp) && state.hp > 0 &&
-          state.hp / state.max_hp < config_.low_hp_ratio);
-        out.coverage_requested = coverage;
-        out.vision_mode_request = vision_mode(mode, fire, state.hurt_fresh);
-        return out;
-      };
+    scratch_.heavy = health(state.heavy, heavy_progress_);
+    scratch_.infantry = health(state.infantry, infantry_progress_);
+    scratch_.recovery = false;
+    scratch_.pending_maintenance = false;
+    scratch_.current_unreleased = false;
+    scratch_.fire_allowed = false;
+  }
+
+  std::optional<Intent> check_gates(const State & state)
+  {
     // 首先确认决策使能、比赛状态、本车生命状态和定位。
     if (state.manual_override || !state.enabled) {
       resupplying_ = false;
       held_id_.clear();
       heavy_progress_ = {}; infantry_progress_ = {};
-      return emit(Mode::Disabled, state.manual_override ? "manual_override" : "disabled");
+      return emit(state, Mode::Disabled, state.manual_override ? "manual_override" : "disabled");
     }
     if (config_.profile != Profile::Rmul3v3) {
-      return emit(Mode::WaitConfig, "profile_unconfigured_or_unsupported");
+      return emit(state, Mode::WaitConfig, "profile_unconfigured_or_unsupported");
     }
     if (!state.game_fresh || !state.robot_fresh) {
-      return emit(Mode::WaitState, "critical_state_missing_or_stale");
+      return emit(state, Mode::WaitState, "critical_state_missing_or_stale");
     }
     if (state.game_type != 4) {
-      return emit(Mode::WaitState, "game_type_not_rmul_3v3");
+      return emit(state, Mode::WaitState, "game_type_not_rmul_3v3");
     }
     if (!valid_hp(state.hp, state.max_hp)) {
-      return emit(Mode::WaitState, "invalid_hp");
+      return emit(state, Mode::WaitState, "invalid_hp");
     }
     if (!state.game_running) {
       resupplying_ = false;
       held_id_.clear();
       heavy_progress_ = {}; infantry_progress_ = {};
-      return emit(Mode::WaitGame, "game_not_running");
+      return emit(state, Mode::WaitGame, "game_not_running");
     }
     if (state.hp == 0) {
       resupplying_ = false;
       held_id_.clear();
       heavy_progress_ = {}; infantry_progress_ = {};
-      return emit(Mode::Dead, "automatic_revive_wait");
+      return emit(state, Mode::Dead, "automatic_revive_wait");
     }
     if (!state.life_state_valid) {
-      return emit(Mode::WaitState, "life_state_unknown");
+      return emit(state, Mode::WaitState, "life_state_unknown");
     }
     if (!state.localization_fresh) {
-      return emit(Mode::LocalizationLost, "localization_missing_or_stale");
+      return emit(state, Mode::LocalizationLost, "localization_missing_or_stale");
     }
+    return std::nullopt;
+  }
 
-    // 用不同的进入和退出阈值保持补给任务稳定。
+  std::optional<Intent> evaluate_recovery(const State & state)
+  {
+    // 终局控制度落后时放宽低血撤退阈值，防止剩 15~30% 血量白白回补给丢掉翻盘机会。
     const double hp_ratio = state.hp / state.max_hp;
-    if (hp_ratio < config_.low_hp_ratio) {
+    const bool endgame_losing = state.control_fresh &&
+      state.ally_control < state.enemy_control &&
+      state.stage_remaining_s > 0 &&
+      state.stage_remaining_s <= config_.endgame_remaining_s;
+    if (endgame_losing) {
+      resupplying_ = hp_ratio < config_.endgame_low_hp_ratio;
+    } else if (hp_ratio < config_.low_hp_ratio) {
       resupplying_ = true;
     } else if (hp_ratio >= config_.resume_hp_ratio) {
       resupplying_ = false;
     }
-    const bool recovery = state.weakened || resupplying_;
-    bool pending_maintenance = false, current_unreleased = false;
+    scratch_.recovery = state.weakened || resupplying_;
+    scratch_.pending_maintenance = false;
+    scratch_.current_unreleased = false;
     if (state.objectives_fresh) {
       for (const auto & goal : state.objectives) {
         if (goal.kind == ObjectiveKind::Zone && goal.owner == 2 &&
           goal.maintain_required && !released(state, goal))
         {
-          pending_maintenance = true;
-          current_unreleased = current_unreleased || goal.self_present;
+          scratch_.pending_maintenance = true;
+          scratch_.current_unreleased = scratch_.current_unreleased || goal.self_present;
         }
       }
     }
-    const bool request_coverage = recovery && (pending_maintenance || !held_id_.empty());
+    const bool request_coverage = scratch_.recovery &&
+      (scratch_.pending_maintenance || !held_id_.empty());
     if (!state.objectives_fresh) {
-      return emit(Mode::WaitPlan, "objectives_missing_or_stale", "", false,
-        recovery, request_coverage);
+      return emit(state, Mode::WaitPlan, "objectives_missing_or_stale", "", false,
+        scratch_.recovery, request_coverage);
     }
     // 自身恢复优先，补给路线仍需满足风险阈值。
-    if (recovery) {
+    if (scratch_.recovery) {
       const Objective * best = choose(state, ObjectiveKind::Recovery, config_.max_recovery_risk);
-      if (!best) return emit(Mode::WaitPlan, "no_recovery_route_within_risk_budget", "", false,
-          true, request_coverage);
-      return emit(Mode::Resupply, state.weakened ? "post_revive_weakness" :
+      if (!best) return emit(state, Mode::WaitPlan, "no_recovery_route_within_risk_budget", "",
+          false, true, request_coverage);
+      return emit(state, Mode::Resupply, state.weakened ? "post_revive_weakness" :
         "low_hp_recovery_latched", best->id, false, true, request_coverage);
     }
+    scratch_.fire_allowed = state.ammo_fresh && state.shooter_enabled && state.ammo > 0 &&
+      std::isfinite(state.heat) && std::isfinite(state.heat_limit) &&
+      state.heat >= 0 && state.heat_limit > 0 &&
+      state.heat + config_.heat_margin <= state.heat_limit;
+    return std::nullopt;
+  }
+
+  std::optional<Intent> evaluate_hold(const State & state)
+  {
     // 检查上一轮守点任务是否仍需维护或已交接。
     const Objective * previous_guard = nullptr;
     if (!held_id_.empty()) {
@@ -218,7 +249,7 @@ public:
       if (!previous_guard || previous_guard->kind != ObjectiveKind::Zone ||
         previous_guard->owner == 0 || previous_guard->owner == 4 || previous_guard->owner > 4)
       {
-        return emit(Mode::WaitPlan, "previous_guard_evidence_missing");
+        return emit(state, Mode::WaitPlan, "previous_guard_evidence_missing");
       }
       if (previous_guard->owner != 2 || !previous_guard->maintain_required ||
         released(state, *previous_guard))
@@ -226,45 +257,67 @@ public:
         held_id_.clear(); previous_guard = nullptr;
       }
     }
-    const bool fire_allowed = state.ammo_fresh && state.shooter_enabled && state.ammo > 0 &&
-      std::isfinite(state.heat) && std::isfinite(state.heat_limit) &&
-      state.heat >= 0 && state.heat_limit > 0 && state.heat < state.heat_limit;
     // 离开仍需维护的岗位时返回，已经在位时继续守点。
     if (previous_guard && !previous_guard->self_present) {
-      if (!allowed(*previous_guard, config_.max_task_risk)) return emit(Mode::WaitPlan, "previous_guard_route_unverified");
-      return emit(Mode::Cover, "maintain_previous_guard_assignment", previous_guard->id, fire_allowed);
+      if (!allowed(*previous_guard, config_.max_task_risk)) {
+        return emit(state, Mode::WaitPlan, "previous_guard_route_unverified");
+      }
+      return emit(state, Mode::Cover, "maintain_previous_guard_assignment",
+        previous_guard->id, scratch_.fire_allowed);
     }
     for (const auto & goal : state.objectives) {
-      if (allowed(goal, config_.max_task_risk) && goal.kind == ObjectiveKind::Zone && goal.owner == 2 &&
-        goal.maintain_required && goal.self_present && !released(state, goal))
+      if (allowed(goal, config_.max_task_risk) && goal.kind == ObjectiveKind::Zone &&
+        goal.owner == 2 && goal.maintain_required && goal.self_present && !released(state, goal))
       {
         held_id_ = goal.id;
-        return emit(Mode::Hold, "maintain_current_allied_zone", goal.id, fire_allowed);
+        return emit(state, Mode::Hold, "maintain_current_allied_zone", goal.id,
+          scratch_.fire_allowed);
       }
     }
-    if (current_unreleased) {
-      return emit(Mode::WaitPlan, "current_guard_route_or_risk_unverified");
+    if (scratch_.current_unreleased) {
+      return emit(state, Mode::WaitPlan, "current_guard_route_or_risk_unverified");
     }
+    return std::nullopt;
+  }
+
+  std::optional<Intent> evaluate_cover(const State & state)
+  {
     // 岗位空缺需要明确证据，并确认没有队友已经在位。
     for (const auto & goal : state.objectives) {
-      if (allowed(goal, config_.max_task_risk) && goal.kind == ObjectiveKind::Zone && goal.owner == 2 &&
-        goal.maintain_required && !released(state, goal) &&
+      if (allowed(goal, config_.max_task_risk) && goal.kind == ObjectiveKind::Zone &&
+        goal.owner == 2 && goal.maintain_required && !released(state, goal) &&
         (goal.vacancy_confirmed || positions_confirm_empty(state, goal)) &&
         !teammate_present(state, goal))
       {
-        return emit(Mode::Cover, "confirmed_allied_guard_vacancy", goal.id, fire_allowed);
+        return emit(state, Mode::Cover, "confirmed_allied_guard_vacancy", goal.id,
+          scratch_.fire_allowed);
       }
     }
+    const Health heavy = scratch_.heavy;
+    const Health infantry = scratch_.infantry;
     if (recovering_ally(heavy) || recovering_ally(infantry)) {
       const Objective * near = cover_near_teammate(state,
         recovering_ally(heavy) ? state.heavy : state.infantry,
         recovering_ally(heavy) ? heavy : infantry);
-      if (near) return emit(Mode::Cover, "cover_near_recovering_ally", near->id, fire_allowed);
+      if (near) {
+        return emit(state, Mode::Cover, "cover_near_recovering_ally", near->id,
+          scratch_.fire_allowed);
+      }
       const Objective * best = choose(state, ObjectiveKind::Defence, config_.max_task_risk, true);
-      if (best) return emit(Mode::Cover, recovering_ally(heavy) && recovering_ally(infantry) ?
-          "allies_down_withdrawal_support" : "ally_withdrawal_support", best->id, fire_allowed);
+      if (best) {
+        return emit(state, Mode::Cover, recovering_ally(heavy) && recovering_ally(infantry) ?
+          "allies_down_withdrawal_support" : "ally_withdrawal_support", best->id,
+          scratch_.fire_allowed);
+      }
     }
+    return std::nullopt;
+  }
+
+  std::optional<Intent> evaluate_capture(const State & state)
+  {
     // 队友状态不明或尚未恢复时保守占点；两人均确认阵亡或虚弱时哨兵改为承担进攻。
+    const Health heavy = scratch_.heavy;
+    const Health infantry = scratch_.infantry;
     const bool team_unknown = heavy == Health::Unknown || infantry == Health::Unknown;
     const bool both_out = !team_unknown &&
       (heavy == Health::Dead || heavy == Health::Weakened) &&
@@ -282,15 +335,33 @@ public:
             losing || sole_fighter || (state.central_activation_fresh &&
               (state.central_enemy_active || !state.central_ally_active))))
       {
-        return emit(Mode::Capture, capture_reason(*best, losing, sole_fighter), best->id, fire_allowed);
+        return emit(state, Mode::Capture, capture_reason(*best, losing, sole_fighter), best->id,
+          scratch_.fire_allowed);
       }
     }
-    if (!pending_maintenance) {
+    return std::nullopt;
+  }
+
+  Intent evaluate_patrol_or_wait(const State & state)
+  {
+    if (!scratch_.pending_maintenance) {
       const Objective * best = choose(state, ObjectiveKind::Patrol, config_.max_task_risk);
-      if (best) return emit(Mode::Patrol, "explicit_verified_patrol", best->id, fire_allowed);
+      if (best) return emit(state, Mode::Patrol, "explicit_verified_patrol", best->id,
+          scratch_.fire_allowed);
     }
-    return emit(Mode::WaitPlan, pending_maintenance ? "allied_maintenance_unresolved" :
-      "no_verified_tactical_objective");
+    return emit(state, Mode::WaitPlan, scratch_.pending_maintenance ?
+      "allied_maintenance_unresolved" : "no_verified_tactical_objective");
+  }
+
+  Intent evaluate(const State & state)
+  {
+    begin_tick(state);
+    if (auto out = check_gates(state)) return *out;
+    if (auto out = evaluate_recovery(state)) return *out;
+    if (auto out = evaluate_hold(state)) return *out;
+    if (auto out = evaluate_cover(state)) return *out;
+    if (auto out = evaluate_capture(state)) return *out;
+    return evaluate_patrol_or_wait(state);
   }
 
 private:
@@ -371,7 +442,7 @@ private:
     for (const auto * robot : {&state.heavy, &state.infantry}) {
       const Health status = (index++ == 0 ? heavy_progress_ : infantry_progress_).status;
       const bool alive = status == Health::Healthy || status == Health::Low ||
-        status == Health::Recovering;
+        status == Health::Recovering || status == Health::Alive;
       if (robot->position_fresh && alive && (!ready_only || status == Health::Healthy) &&
         std::isfinite(robot->x) && std::isfinite(robot->y) &&
         std::hypot(robot->x - goal.x, robot->y - goal.y) <= goal.radius)
@@ -470,6 +541,25 @@ private:
         return "idle";
     }
   }
+  static const char * chassis_mode(Mode mode, bool hurt)
+  {
+    if (hurt || mode == Mode::Hold || mode == Mode::Capture) return "spin";
+    return "normal";
+  }
+  Intent emit(const State & state, Mode mode, const std::string & reason,
+    const std::string & target = "", bool fire = false, bool recovery = false,
+    bool coverage = false) const
+  {
+    Intent out{mode, reason, target};
+    out.fire_allowed = fire;
+    out.team_situation = situation(scratch_.heavy, scratch_.infantry, recovery,
+      valid_hp(state.hp, state.max_hp) && state.hp > 0 &&
+      state.hp / state.max_hp < config_.low_hp_ratio);
+    out.coverage_requested = coverage;
+    out.vision_mode_request = vision_mode(mode, fire, state.hurt_fresh);
+    out.chassis_mode_request = chassis_mode(mode, state.hurt_fresh);
+    return out;
+  }
   static const Objective * choose(const State & state, ObjectiveKind kind, double budget,
     bool require_support = false)
   {
@@ -485,10 +575,19 @@ private:
     }
     return best;
   }
+  struct EvalScratch {
+    Health heavy = Health::Unknown;
+    Health infantry = Health::Unknown;
+    bool recovery = false;
+    bool pending_maintenance = false;
+    bool current_unreleased = false;
+    bool fire_allowed = false;
+  };
   Config config_;
   bool resupplying_ = false;
   std::string held_id_;
   AllyProgress heavy_progress_, infantry_progress_;
+  EvalScratch scratch_{};
 };
 
 }  // namespace rm2027_decision
