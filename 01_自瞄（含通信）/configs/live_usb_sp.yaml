@@ -40,7 +40,7 @@ outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
 yaw_offset: -0.6 # degree (原 -1; 越负弹着点越往右, 越大越往左)
-pitch_offset: 0.35 # degree (原 -1.4; 越大弹着点越往上抬, 越小越往下压)
+pitch_offset: 0.20 # degree (原 -1.4 -> 0.35 -> 0.20; 越大弹着点越往上抬, 越小越往下压)
 comming_angle: 60 # degree
 leaving_angle: 20 # degree
 decision_speed: 8 # rad/s
