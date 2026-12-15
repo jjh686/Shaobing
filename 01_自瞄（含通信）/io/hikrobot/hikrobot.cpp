@@ -8,8 +8,14 @@ using namespace std::chrono_literals;
 
 namespace io
 {
-HikRobot::HikRobot(double exposure_ms, double gain, const std::string & vid_pid)
-: exposure_us_(exposure_ms * 1e3), gain_(gain), queue_(1), daemon_quit_(false), vid_(-1), pid_(-1)
+HikRobot::HikRobot(double exposure_ms, double gain, const std::string & vid_pid, double gamma)
+: exposure_us_(exposure_ms * 1e3),
+  gain_(gain),
+  gamma_(gamma),
+  queue_(1),
+  daemon_quit_(false),
+  vid_(-1),
+  pid_(-1)
 {
   set_vid_pid(vid_pid);
   if (libusb_init(NULL)) tools::logger()->warn("Unable to init libusb!");
@@ -93,9 +99,19 @@ void HikRobot::capture_start()
   set_enum_value("GainAuto", MV_GAIN_MODE_OFF);
   set_float_value("ExposureTime", exposure_us_);
   set_float_value("Gain", gain_);
+  if (gamma_ > 0.0) {
+    ret = MV_CC_SetBoolValue(handle_, "GammaEnable", true);
+    if (ret != MV_OK) {
+      tools::logger()->warn("MV_CC_SetBoolValue(\"GammaEnable\", true) failed: {:#x}", ret);
+    } else {
+      set_enum_value("GammaSelector", MV_GAMMA_SELECTOR_USER);
+      set_float_value("Gamma", gamma_);
+    }
+  }
   ret = MV_CC_SetFrameRate(handle_, 150);
   if (ret != MV_OK) tools::logger()->warn("MV_CC_SetFrameRate(150) failed: {:#x}", ret);
-  for (const char * name : {"ExposureTime", "Gain", "AcquisitionFrameRate", "ResultingFrameRate"}) {
+  for (const char * name :
+       {"ExposureTime", "Gain", "Gamma", "AcquisitionFrameRate", "ResultingFrameRate"}) {
     MVCC_FLOATVALUE value{};
     if (MV_CC_GetFloatValue(handle_, name, &value) == MV_OK)
       tools::logger()->info("[Camera actual] {}={} (min={}, max={})", name,
@@ -207,12 +223,24 @@ void HikRobot::capture_stop()
 
 void HikRobot::set_float_value(const std::string & name, double value)
 {
-  unsigned int ret;
+  float target = static_cast<float>(value);
+  MVCC_FLOATVALUE range{};
+  if (MV_CC_GetFloatValue(handle_, name.c_str(), &range) == MV_OK) {
+    if (target < range.fMin) {
+      tools::logger()->info(
+        "[Camera clamp] {}={} below min {}, clamped to {}", name, target, range.fMin, range.fMin);
+      target = range.fMin;
+    } else if (target > range.fMax) {
+      tools::logger()->info(
+        "[Camera clamp] {}={} above max {}, clamped to {}", name, target, range.fMax, range.fMax);
+      target = range.fMax;
+    }
+  }
 
-  ret = MV_CC_SetFloatValue(handle_, name.c_str(), value);
+  unsigned int ret = MV_CC_SetFloatValue(handle_, name.c_str(), target);
 
   if (ret != MV_OK) {
-    tools::logger()->warn("MV_CC_SetFloatValue(\"{}\", {}) failed: {:#x}", name, value, ret);
+    tools::logger()->warn("MV_CC_SetFloatValue(\"{}\", {}) failed: {:#x}", name, target, ret);
     return;
   }
 }

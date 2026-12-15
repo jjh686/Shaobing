@@ -16,7 +16,7 @@ namespace io
 class HikRobot : public CameraBase
 {
 public:
-  HikRobot(double exposure_ms, double gain, const std::string & vid_pid);
+  HikRobot(double exposure_ms, double gain, const std::string & vid_pid, double gamma = -1.0);
   ~HikRobot() override;
   void read(cv::Mat & img, std::chrono::steady_clock::time_point & timestamp) override;
   CameraStats stats() const override;
@@ -30,6 +30,7 @@ private:
 
   double exposure_us_;
   double gain_;
+  double gamma_;
   std::atomic<uint64_t> captured_frames_{0}, sdk_frame_gaps_{0};
 
   std::thread daemon_thread_;

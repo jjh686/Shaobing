@@ -23,7 +23,8 @@ Camera::Camera(const std::string & config_path)
   else if (camera_name == "hikrobot") {
     auto gain = tools::read<double>(yaml, "gain");
     auto vid_pid = tools::read<std::string>(yaml, "vid_pid");
-    camera_ = std::make_unique<HikRobot>(exposure_ms, gain, vid_pid);
+    auto gamma = yaml["gamma"] ? yaml["gamma"].as<double>() : -1.0;
+    camera_ = std::make_unique<HikRobot>(exposure_ms, gain, vid_pid, gamma);
   }
 
   else {

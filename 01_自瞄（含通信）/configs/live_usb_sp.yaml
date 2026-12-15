@@ -54,9 +54,11 @@ judge_distance: 2 #距离判断阈值
 auto_fire: false # 是否由自瞄控制射击
 
 camera_name: "hikrobot"
-# [高速追踪曝光优化] 曝光由 10.0ms 压至 3.0ms（2~4ms 区间），消除高速灯条拖影并解锁 100+ FPS；若暗场偏暗可适当调高 gain 或下调 threshold。
-exposure_ms: 3.0
-gain: 18.0
+# [高速追踪曝光与亮度优化] 曝光设为 5.5ms（兼顾防拖影、高亮度与 100+ FPS 满速推理）；
+# gain 超硬件上限时驱动会自动钳位到相机最大增益；gamma < 1.0 由相机芯片硬件提亮暗部数字且不过曝灯条（越小暗部越亮，0.55~0.85 可调）。
+exposure_ms: 5.5
+gain: 20.0
+gamma: 0.7
 vid_pid: "2bdf:0001"
 
 # 与05_云台的GIMBAL_TO_IMU_ROTATION一致：云台+Y映射到IMU+X，M=Rz(-90deg)。
