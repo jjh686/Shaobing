@@ -18,6 +18,7 @@ typedef struct {
     bool rx_fault;
     uint32_t accepted_commands;
     uint32_t decode_errors;
+    uint32_t stale_dropped; /* 超过 NC_GROUP_MS 才被取走的命令帧数(只计数不拉故障) */
 } ChassisComm;
 
 void ChassisCommInit(ChassisComm *state);

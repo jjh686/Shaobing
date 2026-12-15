@@ -209,7 +209,12 @@ void ChassisCommPortCommand(Chassis_Ctrl_Cmd_s *command, int motors_online)
         }else{
             ChassisCommSetSafety(&endpoint,read_safety(motors_online));
             now=HAL_GetTick();
-            if((uint32_t)(now-frame.received_ms)>NC_GROUP_MS)chassis_command_expired++;
+            if((uint32_t)(now-frame.received_ms)>NC_GROUP_MS){
+                /* 过期帧不进协议层: 否则会破坏 base/base+1/base+2 的组序判断,
+                   把一组完整的命令误判成 order_errors。只计数后丢弃。 */
+                chassis_command_expired++;
+                continue;
+            }
             ChassisCommReceive(&endpoint, frame.id, frame.dlc, frame.bytes, frame.received_ms, now);
         }
         /* Apply each transition, including a brief failsafe followed by recovery. */

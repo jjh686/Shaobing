@@ -1,5 +1,6 @@
 """Coordinate math and reachable frontier selection, independent of ROS."""
 from collections import deque
+from dataclasses import dataclass
 import math
 import numpy as np
 from scipy import ndimage
@@ -29,16 +30,59 @@ def matrix_quaternion(r):
     return Rotation.from_matrix(r).as_quat()
 
 
+def wrap_angle(angle):
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
+@dataclass(frozen=True)
+class Mounting:
+    """Validated fixed lidar mount or gimbal-driven lidar mount geometry."""
+    mode: str
+    footprint: np.ndarray
+    translation: object = None
+    rotation_rpy: object = None
+    yaw_joint: str = 'gimbal_yaw_joint'
+    pitch_joint: str = 'gimbal_pitch_joint'
+    yaw_pivot: object = None
+    pitch_pivot: object = None
+    lidar_translation: object = None
+    lidar_rpy: object = None
+
+    @property
+    def fixed(self):
+        return self.mode == 'fixed'
+
+    def base_lidar(self, yaw=0., pitch=0.):
+        """Return (translation, rotation) of T_base_lidar for the given joints."""
+        if self.fixed:
+            return self.translation, rpy_matrix(self.rotation_rpy)
+        if not (math.isfinite(yaw) and math.isfinite(pitch)):
+            raise ValueError('Non-finite gimbal joint angles')
+        yaw_rotation = rpy_matrix((0., 0., yaw))
+        pitch_rotation = rpy_matrix((0., pitch, 0.))
+        rotation = yaw_rotation @ pitch_rotation @ rpy_matrix(self.lidar_rpy)
+        translation = self.yaw_pivot + yaw_rotation @ (
+            self.pitch_pivot + pitch_rotation @ self.lidar_translation)
+        return translation, rotation
+
+
+def _finite_vector(value, label):
+    try:
+        vector = np.asarray(value, dtype=float)
+    except (TypeError, ValueError):
+        raise ValueError(f'{label} must be a finite 3-vector') from None
+    if vector.shape != (3,) or not np.isfinite(vector).all():
+        raise ValueError(f'{label} must be a finite 3-vector')
+    return vector
+
+
 def validate_mounting(config):
-    if not all(config.get(k) is True for k in ('configured', 'fixed_gimbal', 'footprint_confirmed')):
-        raise ValueError('Confirm measured mounting, fixed yaw/pitch and protrusion-inclusive footprint in live_mounting.yaml')
+    if not isinstance(config, dict) or config.get('configured') is not True or \
+            config.get('footprint_confirmed') is not True:
+        raise ValueError('Confirm measured mounting and protrusion-inclusive footprint in live_mounting.yaml')
     if config.get('parent_frame') != 'base_footprint' or config.get('child_frame') != 'front_mid360':
         raise ValueError('Expected base_footprint -> front_mid360')
-    xyz = np.asarray(config['translation_m'], dtype=float)
-    rpy = np.asarray(config['rotation_rpy_rad'], dtype=float)
     footprint = np.asarray(config['footprint_xy_m'], dtype=float)
-    if xyz.shape != (3,) or rpy.shape != (3,) or not np.isfinite(np.r_[xyz, rpy]).all():
-        raise ValueError('Fill finite signed xyz and roll/pitch/yaw measurements')
     if footprint.ndim != 2 or footprint.shape[0] < 3 or footprint.shape[1] != 2 or not np.isfinite(footprint).all():
         raise ValueError('Invalid footprint polygon')
     # Require a convex CCW polygon containing the chassis origin.
@@ -47,7 +91,74 @@ def validate_mounting(config):
     sides = np.cross(edges, -footprint)
     if (turns <= 0).any() or (sides <= 0).any():
         raise ValueError('Footprint must be convex, counterclockwise and contain the chassis origin')
-    return xyz, rpy, footprint
+    fixed_gimbal = config.get('fixed_gimbal')
+    if not isinstance(fixed_gimbal, bool):
+        raise ValueError('fixed_gimbal must be true (fixed) or false (rotates with gimbal)')
+    if fixed_gimbal:
+        translation = _finite_vector(config.get('translation_m'), 'translation_m')
+        rotation_rpy = _finite_vector(config.get('rotation_rpy_rad'), 'rotation_rpy_rad')
+        return Mounting('fixed', footprint, translation=translation, rotation_rpy=rotation_rpy)
+    gimbal = config.get('gimbal')
+    if not isinstance(gimbal, dict) or gimbal.get('configured') is not True:
+        raise ValueError('Confirm measured gimbal pivots and lidar mount; set gimbal.configured true')
+    yaw_joint = gimbal.get('yaw_joint')
+    pitch_joint = gimbal.get('pitch_joint')
+    if not isinstance(yaw_joint, str) or not isinstance(pitch_joint, str) or \
+            not yaw_joint.strip() or not pitch_joint.strip() or yaw_joint == pitch_joint:
+        raise ValueError('gimbal.yaw_joint and gimbal.pitch_joint must be nonempty and distinct')
+    return Mounting(
+        'dynamic', footprint,
+        yaw_joint=yaw_joint,
+        pitch_joint=pitch_joint,
+        yaw_pivot=_finite_vector(gimbal.get('yaw_pivot_m'), 'gimbal.yaw_pivot_m'),
+        pitch_pivot=_finite_vector(gimbal.get('pitch_pivot_m'), 'gimbal.pitch_pivot_m'),
+        lidar_translation=_finite_vector(gimbal.get('lidar_translation_m'), 'gimbal.lidar_translation_m'),
+        lidar_rpy=_finite_vector(gimbal.get('lidar_rotation_rpy_rad'), 'gimbal.lidar_rotation_rpy_rad'))
+
+
+class JointHistory:
+    """Strictly increasing gimbal joint samples with interpolation only."""
+    def __init__(self, capacity=200):
+        if capacity < 2:
+            raise ValueError('JointHistory capacity must be at least 2')
+        self.samples = deque(maxlen=capacity)
+
+    def clear(self):
+        self.samples.clear()
+
+    @property
+    def last_stamp(self):
+        return self.samples[-1][0] if self.samples else None
+
+    @property
+    def latest(self):
+        if not self.samples:
+            return None
+        return self.samples[-1][1], self.samples[-1][2]
+
+    def push(self, stamp_ns, yaw, pitch):
+        stamp = int(stamp_ns)
+        if stamp <= 0 or not math.isfinite(yaw) or not math.isfinite(pitch):
+            return False
+        if self.samples and stamp <= self.samples[-1][0]:
+            return False
+        self.samples.append((stamp, wrap_angle(float(yaw)), float(pitch)))
+        return True
+
+    def at(self, stamp_ns):
+        stamp = int(stamp_ns)
+        if not self.samples or stamp < self.samples[0][0] or stamp > self.samples[-1][0]:
+            return None
+        for index, (sample_stamp, yaw, pitch) in enumerate(self.samples):
+            if stamp == sample_stamp:
+                return yaw, pitch
+            if index and stamp < sample_stamp:
+                before_stamp, before_yaw, before_pitch = self.samples[index - 1]
+                fraction = (stamp - before_stamp) / (sample_stamp - before_stamp)
+                yaw = wrap_angle(before_yaw + fraction * wrap_angle(yaw - before_yaw))
+                pitch = before_pitch + fraction * (pitch - before_pitch)
+                return yaw, pitch
+        return None
 
 
 def base_from_imu(imu_r, imu_t, base_lidar_t, base_lidar_r, imu_lidar_t, imu_lidar_r):

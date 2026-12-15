@@ -34,7 +34,7 @@ exec ros2 launch rm_chassis_comm chassis_navigation.launch.py \
   "connect:=$chassis_connect" "serial_port:=$PORT" \
   "start_navigation:=$chassis_navigation" "start_lidar:=$chassis_lidar" \
   "autostart:=$chassis_autostart" \
-  "mounting_config:=$RM_NAV_RUNTIME/source/local/measured_mounting.yaml" \
+  "mounting_config:=$RM_NAV_RUNTIME/source/local/live_mounting.yaml" \
   "nav_params:=$RM_NAV_RUNTIME/source/local/chassis_nav2_params.yaml" \
   "rviz_config_file:=$RM_NAV_RUNTIME/source/local/chassis_nav.rviz" \
   "map:=$chassis_map" "prior_pcd_file:=$chassis_pcd" "$@"

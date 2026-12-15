@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>rm_live_nav</name><version>0.1.0</version>
-  <description>Fixed-gimbal live mapping and bounded frontier exploration.</description>
+  <description>Live mapping, Nav2 navigation, waypoint following and bounded frontier exploration with fixed or gimbal-rotating lidar.</description>
   <maintainer email="local@example.invalid">RM</maintainer><license>Apache-2.0</license>
   <buildtool_depend>ament_python</buildtool_depend>
   <exec_depend>rclpy</exec_depend><exec_depend>nav_msgs</exec_depend>
@@ -9,10 +9,13 @@
   <exec_depend>geometry_msgs</exec_depend><exec_depend>sensor_msgs</exec_depend>
   <exec_depend>sensor_msgs_py</exec_depend><exec_depend>std_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend><exec_depend>diagnostic_msgs</exec_depend>
-  <exec_depend>tf2_ros_py</exec_depend><exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>tf2_ros_py</exec_depend><exec_depend>tf2_ros</exec_depend><exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>goal_approach_controller</exec_depend>
   <exec_depend>nav2_controller</exec_depend>
   <exec_depend>nav2_regulated_pure_pursuit_controller</exec_depend><exec_depend>nav2_planner</exec_depend>
-  <exec_depend>nav2_navfn_planner</exec_depend><exec_depend>nav2_bt_navigator</exec_depend>
+  <exec_depend>nav2_navfn_planner</exec_depend><exec_depend>nav2_mppi_controller</exec_depend>
+  <exec_depend>nav2_smac_planner</exec_depend><exec_depend>waypoint_editor</exec_depend>
+  <exec_depend>nav2_bt_navigator</exec_depend>
   <exec_depend>nav2_behaviors</exec_depend><exec_depend>nav2_lifecycle_manager</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
   <exec_depend>slam_toolbox</exec_depend><exec_depend>point_lio</exec_depend>

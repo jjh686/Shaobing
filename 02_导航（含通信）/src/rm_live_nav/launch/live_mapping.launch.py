@@ -1,4 +1,4 @@
-"""New live SLAM map -> Nav2 -> bounded frontier exploration, fixed gimbal only."""
+"""New live SLAM map -> Nav2 -> bounded exploration, fixed or gimbal-rotating lidar."""
 import ipaddress
 import json
 import math
@@ -17,15 +17,27 @@ from rm_live_nav.geometry import validate_mounting
 def setup(context):
     value = lambda key: LaunchConfiguration(key).perform(context)
     nav = value('navigation').lower() == 'true'
+    nav_profile = value('nav_profile')
+    if nav_profile not in ('standard', 'high_speed'):
+        raise RuntimeError('nav_profile must be standard or high_speed')
+    profile_defaults = {'standard': (0.1, 0.25), 'high_speed': (0.30, 0.50)}
+    default_linear, default_angular = profile_defaults[nav_profile]
+    max_linear_text = value('max_linear_speed')
+    max_angular_text = value('max_angular_speed')
+    max_linear = default_linear if max_linear_text == '' else float(max_linear_text)
+    max_angular = default_angular if max_angular_text == '' else float(max_angular_text)
+    if not math.isfinite(max_linear) or max_linear <= 0.0 or not math.isfinite(max_angular) or max_angular <= 0.0:
+        raise RuntimeError('max_linear_speed and max_angular_speed must be finite and positive')
     goal_owner = value('goal_owner')
     keepout_map = value('keepout_map')
     if keepout_map and (not nav or not Path(keepout_map).is_file()):
         raise RuntimeError('keepout_map requires navigation and a readable Nav2 mask YAML')
     root, runtime = Path(value('source_root')), Path(value('runtime'))
-    footprint = None
+    mounting = None
     if nav:
         with open(value('mounting_config')) as stream:
-            xyz, rpy, footprint = validate_mounting(yaml.safe_load(stream))
+            mounting = validate_mounting(yaml.safe_load(stream))
+        footprint = mounting.footprint
     with open(root/'local/chassis_nav2_params.yaml') as stream:
         params = yaml.safe_load(stream)
     lio = params['point_lio']['ros__parameters']
@@ -83,7 +95,8 @@ def setup(context):
     ]
     if nav:
         share = Path(get_package_share_directory('rm_live_nav'))
-        with open(share/'config/nav2.yaml') as stream:
+        nav_config = 'nav2_high_speed.yaml' if nav_profile == 'high_speed' else 'nav2.yaml'
+        with open(share/'config'/nav_config) as stream:
             nav_params = yaml.safe_load(stream)
         lifecycle = []
         if keepout_map:
@@ -109,7 +122,7 @@ def setup(context):
                 }
         nav_params['bt_navigator']['ros__parameters'].update(
             default_nav_to_pose_bt_xml=str(share/'config/navigate.xml'),
-            default_nav_through_poses_bt_xml=str(share/'config/navigate.xml'))
+            default_nav_through_poses_bt_xml=str(share/'config/navigate_through.xml'))
         # File parameters keep the nested costmap node selectors intact.
         with tempfile.NamedTemporaryFile('w', prefix='live-nav2-', suffix='.yaml', dir=runtime, delete=False) as output:
             yaml.safe_dump(nav_params, output)
@@ -132,6 +145,8 @@ def setup(context):
             nodes.append(Node(package=package, executable=executable, name=executable,
                 output='screen', parameters=[output.name], remappings=[('cmd_vel', 'live/cmd_vel_raw')]))
         radius = float(max(math.hypot(*point) for point in footprint))+.15
+        dynamic_gimbal = not mounting.fixed
+        waypoint_file = value('waypoint_file') or str(runtime/'waypoints.csv')
         nodes += [
             Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                  name='live_lifecycle', parameters=[{'autostart': True, 'node_names': lifecycle}]),
@@ -139,17 +154,50 @@ def setup(context):
                  parameters=[{'connect': value('connect').lower() == 'true', 'enabled': False,
                               'route': 2, 'serial_port': value('serial_port'), 'send_hz': 50,
                               'command_timeout_ms': 150, 'feedback_timeout_ms': 250,
-                              'max_linear_speed': .1, 'max_angular_speed': .25,
+                              'max_linear_speed': max_linear, 'max_angular_speed': max_angular,
                               'frame_id': 'base_footprint', 'use_stamped_commands': True,
-                              'require_frame_ready': True, 'require_gimbal_state': False}],
+                              'require_frame_ready': True,
+                              'require_gimbal_state': dynamic_gimbal}],
                  remappings=[('cmd_vel_stamped', 'live/cmd_vel'), ('cmd_vel', 'unused_cmd_vel')]),
             Node(package='rm_live_nav', executable='motion_gate', output='screen',
-                 parameters=[{'stop_radius': radius, 'goal_owner': goal_owner}]),
-            Node(package='tf2_ros', executable='static_transform_publisher', name='live_lidar_mount',
-                 arguments=['--x', str(xyz[0]), '--y', str(xyz[1]), '--z', str(xyz[2]),
-                            '--roll', str(rpy[0]), '--pitch', str(rpy[1]), '--yaw', str(rpy[2]),
-                            '--frame-id', 'base_footprint', '--child-frame-id', 'front_mid360']),
+                 parameters=[{'stop_radius': radius, 'goal_owner': goal_owner,
+                              'max_linear_speed': max_linear, 'max_angular_speed': max_angular,
+                              'require_gimbal_state': dynamic_gimbal},
+                             *([] if mounting.fixed else [{
+                                 'yaw_joint': mounting.yaw_joint,
+                                 'pitch_joint': mounting.pitch_joint}])]),
+            Node(package='rm_live_nav', executable='waypoint_manager', output='screen',
+                 parameters=[{'waypoint_file': waypoint_file, 'frame_id': 'map',
+                              'base_frame': 'base_footprint'}]),
         ]
+        if value('waypoint_editor_bridge').lower() == 'true':
+            nodes.append(Node(package='waypoint_editor', executable='waypoint_through_nav2',
+                 name='waypoint_through_nav2', output='screen',
+                 parameters=[{'waypoint_file': waypoint_file, 'frame_id': 'map'}]))
+        if dynamic_gimbal:
+            nodes += [
+                Node(package='rm_live_nav', executable='gimbal_tf_bridge', output='screen',
+                     parameters=[{'mounting_config': value('mounting_config')}]),
+                Node(package='tf2_ros', executable='static_transform_publisher',
+                     name='live_lidar_on_pitch',
+                     arguments=['--x', str(mounting.lidar_translation[0]),
+                                '--y', str(mounting.lidar_translation[1]),
+                                '--z', str(mounting.lidar_translation[2]),
+                                '--roll', str(mounting.lidar_rpy[0]),
+                                '--pitch', str(mounting.lidar_rpy[1]),
+                                '--yaw', str(mounting.lidar_rpy[2]),
+                                '--frame-id', 'gimbal_pitch', '--child-frame-id', 'front_mid360']),
+            ]
+        else:
+            nodes.append(Node(package='tf2_ros', executable='static_transform_publisher',
+                 name='live_lidar_mount',
+                 arguments=['--x', str(mounting.translation[0]),
+                            '--y', str(mounting.translation[1]),
+                            '--z', str(mounting.translation[2]),
+                            '--roll', str(mounting.rotation_rpy[0]),
+                            '--pitch', str(mounting.rotation_rpy[1]),
+                            '--yaw', str(mounting.rotation_rpy[2]),
+                            '--frame-id', 'base_footprint', '--child-frame-id', 'front_mid360']))
         if goal_owner == 'exploration':
             nodes.append(Node(package='rm_live_nav', executable='frontier_explorer', output='screen',
                               parameters=[{'clearance': radius}]))
@@ -162,8 +210,10 @@ def setup(context):
 def generate_launch_description():
     defaults = {'navigation': 'false', 'connect': 'false', 'start_lidar': 'true',
                 'serial_port': '/dev/unused', 'host_ip': '192.168.1.50', 'lidar_ip': '192.168.1.106',
-                'rviz': 'false', 'keepout_map': ''}
+                'rviz': 'false', 'keepout_map': '', 'waypoint_file': '',
+                'max_linear_speed': '', 'max_angular_speed': '', 'waypoint_editor_bridge': 'true'}
     return LaunchDescription([DeclareLaunchArgument(key, default_value=value) for key, value in defaults.items()]+[
         DeclareLaunchArgument(key) for key in ('source_root', 'runtime', 'mounting_config', 'output_dir')]+[
         DeclareLaunchArgument('goal_owner', default_value='exploration', choices=['exploration', 'decision']),
+        DeclareLaunchArgument('nav_profile', default_value='standard', choices=['standard', 'high_speed']),
         OpaqueFunction(function=setup)])

@@ -1,6 +1,8 @@
 Panels:
   - Class: rviz_common/Displays
     Name: Displays
+  - Class: waypoint_editor/WaypointEditorPanel
+    Name: Waypoint Editor
 Visualization Manager:
   Class: ""
   Global Options:
@@ -38,9 +40,20 @@ Visualization Manager:
       Enabled: true
       Topic:
         Value: /plan
+    - Class: rviz_default_plugins/InteractiveMarkers
+      Name: Waypoint markers
+      Enabled: true
+      Update Topic:
+        Value: /interactive_marker_server/update
+    - Class: rviz_default_plugins/Marker
+      Name: Waypoint line
+      Enabled: true
+      Topic:
+        Value: /waypoint_line
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
+    - Class: waypoint_editor/WaypointEditorTool
   Views:
     Current:
       Class: rviz_default_plugins/TopDownOrtho

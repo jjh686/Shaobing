@@ -98,10 +98,35 @@ def main():
     if args.profile == 'gimbal' and not frames['frames']['geometry_confirmed']:
         report['pending_hardware'].append('Gimbal pivots/zero/sign calibration unconfirmed; motion inhibited')
     if args.profile == 'chassis':
-        mounting = yaml.safe_load((root/'local/measured_mounting.yaml').read_text())
-        if mounting.get('configured') is not True:
-            errors.append('Chassis lidar mounting unconfirmed')
-        report['configuration']['gimbal_joints_required'] = False
+        # 现行唯一生效的实车外参是 live_mounting.yaml; measured_mounting.yaml 已撤销确认。
+        mounting_file = root/'local/live_mounting.yaml'
+        if mounting_file.is_file():
+            mounting = yaml.safe_load(mounting_file.read_text())
+        else:
+            mounting = yaml.safe_load((root/'local/measured_mounting.yaml').read_text())
+        fixed = mounting.get('fixed_gimbal', True)
+        gimbal = mounting.get('gimbal') or {}
+        if fixed:
+            if mounting.get('configured') is not True:
+                errors.append('Chassis lidar mounting unconfirmed')
+            if any(value is None for value in (mounting.get('rotation_rpy_rad') or [])):
+                errors.append('Chassis lidar roll/pitch/yaw still null')
+            joints_required = False
+        else:
+            if mounting.get('configured') is not True:
+                errors.append('Chassis lidar mounting unconfirmed')
+            if gimbal.get('configured') is not True:
+                errors.append('Gimbal lidar mounting unconfirmed')
+            for field in ('yaw_pivot_m', 'pitch_pivot_m',
+                          'lidar_translation_m', 'lidar_rotation_rpy_rad'):
+                values = gimbal.get(field) or []
+                if len(values) != 3 or any(value is None for value in values):
+                    errors.append('Gimbal lidar ' + field + ' incomplete')
+            report['configuration']['gimbal_joint_names'] = [
+                gimbal.get('yaw_joint'), gimbal.get('pitch_joint')]
+            joints_required = True
+        report['configuration']['fixed_gimbal'] = bool(fixed)
+        report['configuration']['gimbal_joints_required'] = joints_required
         report['configuration']['body_frame'] = 'base_footprint'
     for name in ('map.yaml', 'map.pgm', 'map.pcd'):
         if not (root/'local/maps/20261110_210446'/name).is_file():
