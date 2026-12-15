@@ -37,7 +37,7 @@ fi
 cmake --build "$project_dir/build" --target auto_aim_test -j2
 echo "视觉工程：$project_dir"
 echo "运行输出：$runtime_dir"
-args=(--camera=true --show-control=true --config-path="$config")
+args=(--camera=true --show-control=false --config-path="$config")
 if [[ "${1:-}" == --preview ]]; then
     shift
     args+=(--usb=false --decision-status=false)

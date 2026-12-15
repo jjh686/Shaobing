@@ -8,7 +8,7 @@ classify_model: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信�
 yolo11_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/yolo11.xml
 yolov8_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/yolov8.xml
 yolov5_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/yolov5.xml
-device: CPU
+device: CPU # 若小电脑安装了 Intel 核显 OpenVINO GPU 插件，可改为 GPU 进一步提速
 min_confidence: 0.8
 use_traditional: true
 
@@ -34,8 +34,8 @@ max_rectangular_error: 25 # degree
 min_confidence: 0.8
 
 #####-----tracker参数-----#####
-min_detect_count: 5
-max_temp_lost_count: 15
+min_detect_count: 3
+max_temp_lost_count: 25
 outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
@@ -44,8 +44,8 @@ pitch_offset: 0.20 # degree (原 -1.4 -> 0.35 -> 0.20; 越大弹着点越往上�
 comming_angle: 60 # degree
 leaving_angle: 20 # degree
 decision_speed: 8 # rad/s
-high_speed_delay_time: 0.030 # s
-low_speed_delay_time: 0.015 # s
+high_speed_delay_time: 0.035 # s (高转速目标全链路响应延迟补偿)
+low_speed_delay_time: 0.030 # s (纯平移高速目标全链路响应延迟补偿，原 0.015 偏小)
 
 #####-----shooter参数-----#####
 first_tolerance: 3 # 近距离射击容差，degree
@@ -54,8 +54,8 @@ judge_distance: 2 #距离判断阈值
 auto_fire: false # 是否由自瞄控制射击
 
 camera_name: "hikrobot"
-# [USB_SP 曝光试用 2026-11-22] 曝光由15ms降至10ms。
-exposure_ms: 10.0
+# [高速追踪曝光优化] 曝光由 10.0ms 压至 3.0ms（2~4ms 区间），消除高速灯条拖影并解锁 100+ FPS；若暗场偏暗可适当调高 gain 或下调 threshold。
+exposure_ms: 3.0
 gain: 18.0
 vid_pid: "2bdf:0001"
 

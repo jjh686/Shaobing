@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdexcept>
+#include <sys/eventfd.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -71,9 +72,22 @@ SpLink::SpLink(std::string port, int feedback_timeout_ms, int target_timeout_ms,
   if (port_.empty() || feedback_timeout_ms < 20 || feedback_timeout_ms > 500 ||
       target_timeout_ms < 20 || target_timeout_ms > 500)
     throw std::invalid_argument("SP port/timeouts invalid (20..500 ms)");
+  wake_fd_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
   worker_ = std::thread(&SpLink::run, this);
 }
-SpLink::~SpLink() { quit_ = true; if (worker_.joinable()) worker_.join(); }
+SpLink::~SpLink() {
+  quit_ = true;
+  notify_worker();
+  if (worker_.joinable()) worker_.join();
+  if (wake_fd_ >= 0) { ::close(wake_fd_); wake_fd_ = -1; }
+}
+void SpLink::notify_worker() {
+  if (wake_fd_ >= 0) {
+    const uint64_t one = 1;
+    const auto written = ::write(wake_fd_, &one, sizeof(one));
+    (void)written;
+  }
+}
 bool SpLink::fresh_locked(SpClock::time_point now) const {
   return latest_ && stats_.connected && age_ms(now, latest_->received) <= feedback_timeout_ms_;
 }
@@ -100,14 +114,23 @@ std::optional<SpFeedback> SpLink::feedback_at(SpClock::time_point t) const {
 }
 SpStats SpLink::stats() const { std::lock_guard<std::mutex> lock(mutex_); return stats_; }
 void SpLink::clear_command() {
-  std::lock_guard<std::mutex> lock(mutex_); command_ = {}; image_time_ = {};
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    command_ = {}; image_time_ = {};
+    tx_pending_ = true;
+  }
+  notify_worker();
 }
 void SpLink::submit(VisionToGimbal c, SpClock::time_point t, uint64_t epoch) {
-  std::lock_guard<std::mutex> lock(mutex_);
-  // 本次只做云台联动。即使Planner要求开火，也只发mode1。
-  if (!valid_command(c)) c = {};
-  if (c.mode) c.mode = 1;
-  command_ = c; image_time_ = t; command_epoch_ = epoch;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // 本次只做云台联动。即使Planner要求开火，也只发mode1。
+    if (!valid_command(c)) c = {};
+    if (c.mode) c.mode = 1;
+    command_ = c; image_time_ = t; command_epoch_ = epoch;
+    tx_pending_ = true;
+  }
+  notify_worker();
 }
 VisionToGimbal SpLink::outgoing() {
   std::lock_guard<std::mutex> lock(mutex_);
@@ -140,7 +163,7 @@ void SpLink::ingest(std::vector<uint8_t> & buffer) {
     if (!valid) { ++stats_.invalid_frames; buffer.erase(buffer.begin()); continue; }
     auto now = SpClock::now();
     if (!fresh_locked(now) || latest_->mode != frame.mode) {
-      ++epoch_; command_ = {}; history_.clear();
+      ++epoch_; command_ = {}; tx_pending_ = false; history_.clear();
     }
     SpFeedback f; f.q = q.normalized(); f.mode = frame.mode; f.epoch = epoch_; f.received = now;
     f.state = {frame.yaw, frame.yaw_vel, frame.pitch, frame.pitch_vel,
@@ -159,7 +182,7 @@ void SpLink::run() {
     if (fd >= 0) { ioctl(fd, TIOCNXCL); ::close(fd); fd = -1; }
     buffer.clear(); session_sp = false; next_open = SpClock::now() + std::chrono::seconds(1);
     std::lock_guard<std::mutex> lock(mutex_);
-    stats_.connected = false; latest_.reset(); history_.clear(); command_ = {}; ++epoch_;
+    stats_.connected = false; latest_.reset(); history_.clear(); command_ = {}; tx_pending_ = false; ++epoch_;
   };
   while (!quit_) {
     if (fd < 0) {
@@ -173,13 +196,18 @@ void SpLink::run() {
       std::lock_guard<std::mutex> lock(mutex_);
       stats_.connected = true; stats_.error.clear(); ++stats_.reconnects; next_tx = SpClock::now();
     }
-    pollfd p{fd, POLLIN, 0};
-    const int result = ::poll(&p, 1, 5);
-    if ((result < 0 && errno != EINTR) || (p.revents & (POLLHUP | POLLERR | POLLNVAL))) {
+    pollfd fds[2] = {{fd, POLLIN, 0}, {wake_fd_, POLLIN, 0}};
+    const nfds_t nfds = wake_fd_ >= 0 ? 2 : 1;
+    const int result = ::poll(fds, nfds, 5);
+    if ((result < 0 && errno != EINTR) || (fds[0].revents & (POLLHUP | POLLERR | POLLNVAL))) {
       { std::lock_guard<std::mutex> lock(mutex_); stats_.error = "USB disconnected/read error"; }
       disconnect(); continue;
     }
-    if (p.revents & POLLIN) {
+    if (nfds == 2 && (fds[1].revents & POLLIN)) {
+      uint64_t counter = 0;
+      while (::read(wake_fd_, &counter, sizeof(counter)) > 0) {}
+    }
+    if (fds[0].revents & POLLIN) {
       uint8_t bytes[1024]; const auto n = ::read(fd, bytes, sizeof(bytes));
       if (n > 0) {
         { std::lock_guard<std::mutex> lock(mutex_); stats_.rx_bytes += n; }
@@ -190,15 +218,26 @@ void SpLink::run() {
       }
     }
     // 启动必须先收到有效SP状态；旧A5协议或噪声不触发任何发送。
-    if (transmit_ && session_sp && SpClock::now() >= next_tx) {
-      const auto frame = outgoing();
-      if (!write_frame(fd, frame)) {
-        { std::lock_guard<std::mutex> lock(mutex_); stats_.error = "USB write failed/short write"; }
-        disconnect(); continue;
+    // submit() 通过 eventfd 立即唤醒发送，无新图像时维持 100Hz 周期保活。
+    if (transmit_ && session_sp) {
+      bool should_tx = false;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (tx_pending_ || SpClock::now() >= next_tx) {
+          should_tx = true;
+          tx_pending_ = false;
+        }
       }
-      { std::lock_guard<std::mutex> lock(mutex_); ++stats_.tx_frames;
-        stats_.last_tx_mode = frame.mode; if (frame.mode) ++stats_.tx_control_frames; }
-      next_tx = SpClock::now() + std::chrono::milliseconds(10);
+      if (should_tx) {
+        const auto frame = outgoing();
+        if (!write_frame(fd, frame)) {
+          { std::lock_guard<std::mutex> lock(mutex_); stats_.error = "USB write failed/short write"; }
+          disconnect(); continue;
+        }
+        { std::lock_guard<std::mutex> lock(mutex_); ++stats_.tx_frames;
+          stats_.last_tx_mode = frame.mode; if (frame.mode) ++stats_.tx_control_frames; }
+        next_tx = SpClock::now() + std::chrono::milliseconds(10);
+      }
     }
   }
   if (fd >= 0 && transmit_ && session_sp) {

@@ -62,10 +62,12 @@ Eigen::VectorXd ExtendedKalmanFilter::update(
   double nis = residual.transpose() * S.inverse() * residual;
   double nees = (x - x_prior).transpose() * P.inverse() * (x - x_prior);
 
-  // 卡方检验阈值（自由度=4，取置信水平95%）
-  constexpr double nis_threshold = 0.711;
-  constexpr double nees_threshold = 0.711;
+  // 卡方检验阈值（自由度=4，取置信水平95%上限 9.488；原 0.711 为下尾5%分位点过严）
+  constexpr double nis_threshold = 9.488;
+  constexpr double nees_threshold = 9.488;
 
+  data["nis_fail"] = 0.0;
+  data["nees_fail"] = 0.0;
   if (nis > nis_threshold) nis_count_++, data["nis_fail"] = 1;
   if (nees > nees_threshold) nees_count_++, data["nees_fail"] = 1;
   total_count_++;

@@ -38,6 +38,7 @@ class SpLink {
   std::string port_;
   int feedback_timeout_ms_, target_timeout_ms_;
   bool transmit_;
+  int wake_fd_ = -1;
   std::atomic<bool> quit_{false};
   std::thread worker_;
   mutable std::mutex mutex_;
@@ -47,6 +48,8 @@ class SpLink {
   uint64_t epoch_ = 0, command_epoch_ = 0;
   VisionToGimbal command_{};
   SpClock::time_point image_time_{};
+  bool tx_pending_ = false;
+  void notify_worker();
   void run();
   void ingest(std::vector<uint8_t> & buffer);
   bool fresh_locked(SpClock::time_point now) const;

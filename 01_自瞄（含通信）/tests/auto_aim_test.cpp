@@ -1,5 +1,6 @@
 #include <fmt/core.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -120,7 +121,8 @@ int main(int argc, char * argv[]) try
   const auto usb_check = cli.get<int>("usb-check");
   const bool decision_status_enabled =
     cli.get<bool>("decision-status") && camera_mode && usb_mode && !usb_check;
-  if (usb_mode) show_control = true;
+  const bool use_mpc = show_control || usb_mode;
+  const bool show_control_panel = show_control && !headless;
   if (usb_check < 0 || usb_check > 60 || (usb_mode && !camera_mode && !usb_check))
     throw std::invalid_argument("USB requires --camera=true, or --usb-check=1..60");
   // [USB_SP 新增 结束]
@@ -134,8 +136,8 @@ int main(int argc, char * argv[]) try
     tools::logger()->error("Invalid start/end frame indices.");
     return 2;
   }
-  if (show_control && (!std::isfinite(preview_bullet_speed) || preview_bullet_speed < 10 ||
-                       preview_bullet_speed > 25)) {
+  if (use_mpc && (!std::isfinite(preview_bullet_speed) || preview_bullet_speed < 10 ||
+                  preview_bullet_speed > 25)) {
     tools::logger()->error("MPC preview bullet speed must be between 10 and 25 m/s.");
     return 2;
   }
@@ -233,20 +235,22 @@ int main(int argc, char * argv[]) try
       "fixed-camera posture: no IMU input, using identity quaternion. "
       "Reprojection assumes the camera is fixed; this test sends no hardware commands.");
   }
-  auto_aim::YOLO yolo(config_path, !headless);
+  // 关闭 YOLO 内部独立的 "detection" 调试窗口，仅保留主追踪画面 "reprojection"
+  auto_aim::YOLO yolo(config_path, false);
   auto_aim::Solver solver(config_path);
   auto_aim::Tracker tracker(config_path, solver);
   tracker.set_enemy_color(tracking_color == "red" ? auto_aim::Color::red : auto_aim::Color::blue);
   auto aimer = std::make_unique<auto_aim::Aimer>(config_path);
   std::unique_ptr<auto_aim::Planner> preview_planner;
   double preview_decision_speed = 0, preview_high_delay = 0, preview_low_delay = 0;
-  if (show_control) {
+  if (use_mpc) {
     preview_planner = std::make_unique<auto_aim::Planner>(config_path);
     preview_decision_speed = yaml["decision_speed"].as<double>();
     preview_high_delay = yaml["high_speed_delay_time"].as<double>();
     preview_low_delay = yaml["low_speed_delay_time"].as<double>();
     // [USB_SP 修改 开始] 说明实际使用的弹速来源和发送状态。
-    tools::logger()->info("MPC panel enabled: USB={}, fallback/preview speed={:.1f} m/s.",
+    tools::logger()->info("MPC enabled (panel={}): USB={}, fallback/preview speed={:.1f} m/s.",
+                          show_control_panel ? "ON" : "OFF",
                           usb ? "SP mode0/1" : "OFF", preview_bullet_speed);
     // [USB_SP 修改 结束]
   }
@@ -281,9 +285,13 @@ int main(int argc, char * argv[]) try
     tools::logger()->info("Saved input, reprojection, and metadata: {}", base.string());
   };
 
-  cv::Mat img;
+  cv::Mat img, raw_input, drawing;
   auto t0 = std::chrono::steady_clock::now();
   auto last_preview_log = t0 - std::chrono::seconds(1);
+  auto last_gui_refresh = t0 - std::chrono::seconds(1);
+  const double exposure_ms = yaml["exposure_ms"].as<double>(3.0);
+  const auto half_exposure = std::chrono::microseconds(
+    static_cast<int64_t>(std::clamp(exposure_ms, 0.0, 30.0) * 500.0));
   cv::Mat last_raw, last_reprojection;
   nlohmann::json last_metadata;
   int processed_frames = 0;
@@ -337,13 +345,15 @@ int main(int argc, char * argv[]) try
     const auto loop_start = std::chrono::steady_clock::now();
 
     double t = 0, w = 1, x = 0, y = 0, z = 0;
-    std::chrono::steady_clock::time_point timestamp;
+    std::chrono::steady_clock::time_point timestamp, sdk_timestamp;
     if (camera_mode) {
-      camera->read(img, timestamp);
+      camera->read(img, sdk_timestamp);
       if (img.empty()) {
         tools::logger()->error("Camera returned an empty image at frame {}.", frame_count);
         return 3;
       }
+      // 将取图时间戳回拨至曝光中点，减小云台高速转动时的姿态插值时间偏差
+      timestamp = half_exposure.count() > 0 ? (sdk_timestamp - half_exposure) : sdk_timestamp;
       t = tools::delta_time(timestamp, t0);
     } else {
       video.read(img);
@@ -354,9 +364,15 @@ int main(int argc, char * argv[]) try
         return 3;
       }
       timestamp = t0 + std::chrono::microseconds(static_cast<int64_t>(t * 1e6));
+      sdk_timestamp = timestamp;
     }
     const auto image_received = std::chrono::steady_clock::now();
-    auto raw_input = img.clone();
+    const bool first_live_snapshot = camera_mode && frame_count == 0;
+    const bool offline_headless_keep = headless && !camera_mode;
+    const bool refresh_gui = !headless &&
+      (frame_count == 0 || image_received - last_gui_refresh >= std::chrono::milliseconds(33));
+    const bool render_frame = first_live_snapshot || offline_headless_keep || refresh_gui;
+    if (render_frame) img.copyTo(raw_input);
     // [USB_SP 新增 开始] 用接收时间对图像插值；SP没有板端时间戳，不宣称硬件同步。
     std::optional<io::SpFeedback> board_feedback;
     bool pose_ok = true;
@@ -386,18 +402,7 @@ int main(int argc, char * argv[]) try
     const auto detect_finished = std::chrono::steady_clock::now();
     const auto detected_count = armors.size();
     total_detected_armors += detected_count;
-    nlohmann::json detected_armors = nlohmann::json::array();
-    for (const auto & armor : armors) {
-      nlohmann::json points = nlohmann::json::array();
-      for (const auto & point : armor.points) points.push_back({point.x, point.y});
-      detected_armors.push_back({
-        {"name", auto_aim::ARMOR_NAMES.at(armor.name)},
-        {"label", auto_aim::ARMOR_NAMES.at(armor.name)},
-        {"color", auto_aim::COLORS.at(armor.color)},
-        {"type", auto_aim::ARMOR_TYPES.at(armor.type)},
-        {"confidence", armor.confidence},
-        {"points", points}});
-    }
+    const auto raw_armors = render_frame ? armors : std::list<auto_aim::Armor>{};
 
     auto tracker_start = std::chrono::steady_clock::now();
     // [USB_SP 修改 开始] 无有效姿态时仅显示检测，不生成世界系目标。
@@ -420,7 +425,8 @@ int main(int argc, char * argv[]) try
     if (command.control) last_command = command;
 
     auto_aim::Plan preview_plan{};
-    nlohmann::json preview_data;
+    int preview_mode = 0;
+    io::SpStats latest_usb_stats{};
     if (preview_planner) {
       if (!targets.empty()) {
         auto preview_target = targets.front();
@@ -432,21 +438,8 @@ int main(int argc, char * argv[]) try
           plan_time + std::chrono::microseconds(static_cast<int64_t>(delay * 1e6)));
         preview_plan = preview_planner->plan(preview_target, effective_speed); // [USB_SP 修改]
       }
-      const int mode = preview_plan.control ? (preview_plan.fire ? 2 : 1) : 0;
-      preview_data = {
-        {"usb_enabled", usb != nullptr}, {"source", usb ? "MPC USB SP" : "MPC computation preview"}, // [USB_SP 修改]
-        {"enemy_color", tracking_color},
-        {"planning_bullet_speed_mps", effective_speed}, // [USB_SP 修改] 板端越界弹速回退22
-        // [USB_SP 修改 开始] 计算结果与实际发出模式分开记，禁止把fire预览当作开火。
-        {"computed_mode", mode}, {"control", preview_plan.control},
-        {"computed_fire_request", preview_plan.fire},
-        // [USB_SP 修改 结束]
-        {"yaw_rad", preview_plan.yaw}, {"yaw_vel_rad_s", preview_plan.yaw_vel},
-        {"yaw_acc_rad_s2", preview_plan.yaw_acc}, {"pitch_rad", preview_plan.pitch},
-        {"pitch_vel_rad_s", preview_plan.pitch_vel}, {"pitch_acc_rad_s2", preview_plan.pitch_acc}};
-      control_panel = draw_control_preview(
-        preview_plan, camera_mode, preview_bullet_speed, detected_count, targets.size(), tracking_color);
-      // [USB_SP 新增 开始] 每帧更新目标，独立串口线程100Hz发送并按图像时间超时。
+      preview_mode = preview_plan.control ? (preview_plan.fire ? 2 : 1) : 0;
+      // [USB_SP 新增 开始] 规划完第一时间唤醒串口线程发包，绝不等待后续画图或JSON序列化。
       if (usb) {
         // Single submit site: auto-aim keeps the gimbal while tracking is valid;
         // search/alert may scan only after that lock is gone. Firmware mode must already be 1.
@@ -482,35 +475,33 @@ int main(int argc, char * argv[]) try
           scan_active = false;
         }
         usb->submit(tx, timestamp, board_feedback ? board_feedback->epoch : 0);
-        const auto stats = usb->stats();
-        control_panel(cv::Rect(0, 0, 920, 185)).setTo(cv::Scalar(28,28,28));
-        control_panel(cv::Rect(0, 398, 920, 52)).setTo(cv::Scalar(28,28,28));
-        auto line = [&](const std::string & text, int row) {
-          cv::putText(control_panel, text, {24,row}, cv::FONT_HERSHEY_SIMPLEX, .55,
-                      cv::Scalar(80,220,255), 1, cv::LINE_AA);
-        };
-        line("USB SP LIVE - FIRE DISABLED",32);
-        line(fmt::format("RX {} | TX {} | TX mode {} | CRC errors {}",
-          stats.rx_frames, stats.tx_frames, stats.last_tx_mode, stats.crc_errors),62);
-        line(fmt::format("Pose: {} | board mode: {} | track: {}",
-          pose_ok ? "LIVE" : "STALE / NO CONTROL", board_feedback ? int(board_feedback->mode) : -1, tracking_color),88);
-        line(fmt::format("Planning speed {:.1f} m/s | detected {} | tracked {}",
-          effective_speed, detected_count, targets.size()),114);
-        line("Numbers below = computed targets. Actual TX mode is shown above.",140);
-        line("Field                    Protocol units                 Degree conversion",178);
-        if (board_feedback) line(fmt::format("Measured yaw {:+.4f} rad | pitch {:+.4f} rad",
-          board_feedback->state.yaw,board_feedback->state.pitch),416);
-        else line("No valid pose: control disabled, waiting for SP feedback.",416);
-        line("TX counts host writes; SP has no command ACK. R/B=color Q=quit S=snapshot",440);
-        preview_data["rx_frames"] = stats.rx_frames;
-        preview_data["tx_frames"] = stats.tx_frames;
-        preview_data["tx_mode"] = stats.last_tx_mode;
-        preview_data["pose_valid"] = pose_ok;
-        preview_data["board_mode"] = board_feedback ? int(board_feedback->mode) : -1;
-        preview_data["reported_bullet_speed_mps"] = board_feedback ?
-          nlohmann::json(board_feedback->state.bullet_speed) : nlohmann::json(nullptr);
-        preview_data["bullet_speed_fallback"] = !board_feedback ||
-          board_feedback->state.bullet_speed < 10 || board_feedback->state.bullet_speed > 25;
+        latest_usb_stats = usb->stats();
+      }
+      if (show_control_panel && render_frame) {
+        control_panel = draw_control_preview(
+          preview_plan, camera_mode, preview_bullet_speed, detected_count, targets.size(), tracking_color);
+        if (usb && !control_panel.empty()) {
+          control_panel(cv::Rect(0, 0, 920, 185)).setTo(cv::Scalar(28,28,28));
+          control_panel(cv::Rect(0, 398, 920, 52)).setTo(cv::Scalar(28,28,28));
+          auto line = [&](const std::string & text, int row) {
+            cv::putText(control_panel, text, {24,row}, cv::FONT_HERSHEY_SIMPLEX, .55,
+                        cv::Scalar(80,220,255), 1, cv::LINE_AA);
+          };
+          line("USB SP LIVE - FIRE DISABLED",32);
+          line(fmt::format("RX {} | TX {} | TX mode {} | CRC errors {}",
+            latest_usb_stats.rx_frames, latest_usb_stats.tx_frames, latest_usb_stats.last_tx_mode,
+            latest_usb_stats.crc_errors),62);
+          line(fmt::format("Pose: {} | board mode: {} | track: {}",
+            pose_ok ? "LIVE" : "STALE / NO CONTROL", board_feedback ? int(board_feedback->mode) : -1, tracking_color),88);
+          line(fmt::format("Planning speed {:.1f} m/s | detected {} | tracked {}",
+            effective_speed, detected_count, targets.size()),114);
+          line("Numbers below = computed targets. Actual TX mode is shown above.",140);
+          line("Field                    Protocol units                 Degree conversion",178);
+          if (board_feedback) line(fmt::format("Measured yaw {:+.4f} rad | pitch {:+.4f} rad",
+            board_feedback->state.yaw,board_feedback->state.pitch),416);
+          else line("No valid pose: control disabled, waiting for SP feedback.",416);
+          line("TX counts host writes; SP has no command ACK. R/B=color Q=quit S=snapshot",440);
+        }
       }
       // [USB_SP 新增 结束]
       const auto now = std::chrono::steady_clock::now();
@@ -519,14 +510,14 @@ int main(int argc, char * argv[]) try
           "[MPC USB={}] computed_mode={} control={} computed_fire_request={} | " // [USB_SP 修改]
           "yaw={:+.5f}rad vel={:+.5f}rad/s acc={:+.5f}rad/s^2 | "
           "pitch={:+.5f}rad vel={:+.5f}rad/s acc={:+.5f}rad/s^2",
-          usb ? "SP" : "OFF", mode, preview_plan.control, preview_plan.fire, preview_plan.yaw, preview_plan.yaw_vel, // [USB_SP 修改]
+          usb ? "SP" : "OFF", preview_mode, preview_plan.control, preview_plan.fire, preview_plan.yaw, preview_plan.yaw_vel, // [USB_SP 修改]
           preview_plan.yaw_acc, preview_plan.pitch, preview_plan.pitch_vel, preview_plan.pitch_acc);
         // [USB_SP 新增 开始] 日志中的TX为成功写入USB驱动的帧数，不是板端ACK。
         if (usb) {
-          const auto s = usb->stats();
           tools::logger()->info("[USB SP] RX={} TX={} TX_mode={} board_mode={} pose={} speed={:.1f}m/s error={}",
-            s.rx_frames, s.tx_frames, s.last_tx_mode, board_feedback ? int(board_feedback->mode) : -1,
-            pose_ok, effective_speed, s.error);
+            latest_usb_stats.rx_frames, latest_usb_stats.tx_frames, latest_usb_stats.last_tx_mode,
+            board_feedback ? int(board_feedback->mode) : -1,
+            pose_ok, effective_speed, latest_usb_stats.error);
         }
         // [USB_SP 新增 结束]
         last_preview_log = now;
@@ -535,7 +526,7 @@ int main(int argc, char * argv[]) try
     /// 调试输出
 
     auto finish = std::chrono::steady_clock::now();
-    tools::logger()->info(
+    tools::logger()->debug(
       "[{}] detected={}, after_color_filter={}, targets={}, tracker_state={}, "
       "yolo: {:.1f}ms, tracker: {:.1f}ms, aimer: {:.1f}ms", frame_count,
       detected_count, armors.size(), targets.size(), tracker.state(),
@@ -543,38 +534,50 @@ int main(int argc, char * argv[]) try
       tools::delta_time(aimer_start, tracker_start) * 1e3,
       tools::delta_time(finish, aimer_start) * 1e3);
 
-    // [USB_SP 修改 开始] 联动画面显示真正发送的MPC模式，旧Aimer只用于离线预览。
-    const auto command_text = usb ?
-      fmt::format("USB TX mode {} | MPC yaw {:.2f} pitch {:.2f} | FIRE OFF",
-        usb->stats().last_tx_mode, preview_plan.yaw * 57.3, preview_plan.pitch * 57.3) :
-      fmt::format(
-        "command is {},{:.2f},{:.2f},shoot:{}", command.control, command.yaw * 57.3,
-        command.pitch * 57.3, command.shoot);
-    tools::draw_text(img, command_text, {10, 60}, {154, 50, 205});
-    // [USB_SP 修改 结束]
+    if (render_frame) {
+      // [USB_SP 修改 开始] 联动画面显示真正发送的MPC模式，旧Aimer只用于离线预览。
+      const auto command_text = usb ?
+        fmt::format("USB TX mode {} | MPC yaw {:.2f} pitch {:.2f} | board mode {}",
+          usb->stats().last_tx_mode, preview_plan.yaw * 57.3, preview_plan.pitch * 57.3,
+          board_feedback ? int(board_feedback->mode) : -1) :
+        fmt::format(
+          "command is {},{:.2f},{:.2f},shoot:{}", command.control, command.yaw * 57.3,
+          command.pitch * 57.3, command.shoot);
+      tools::draw_text(img, command_text, {10, 60}, {154, 50, 205});
+      // [USB_SP 修改 结束]
 
-    Eigen::Quaternion gimbal_q = {w, x, y, z};
-    tools::draw_text(
-      img,
-      // [USB_SP 修改 开始] 显示同安装矩阵后的角度；断线不显示假的零度。
-      usb && !pose_ok ? "gimbal yaw: unavailable" : fmt::format(
-        "gimbal yaw{:.2f}", usb ? board_feedback->state.yaw * 57.3 :
-          (tools::eulers(gimbal_q.toRotationMatrix(), 2, 1, 0) * 57.3)[0]),
-      // [USB_SP 修改 结束]
-      {10, 90}, {255, 255, 255});
-    tools::draw_text(
-      img, fmt::format("detected:{} tracked:{}", detected_count, targets.size()),
-      {10, 30}, {0, 255, 255});
-    if (camera_mode) {
-      // [USB_SP 修改 开始] 识别画面标记真实姿态状态。
-      tools::draw_text(img, usb ? (pose_ok ? "USB SP posture LIVE" : "USB SP STALE - control OFF")
-                               : "fixed-camera posture (no IMU)", {10, 120}, {0, 255, 255});
-      // [USB_SP 修改 结束]
+      Eigen::Quaternion gimbal_q = {w, x, y, z};
+      tools::draw_text(
+        img,
+        // [USB_SP 修改 开始] 显示同安装矩阵后的角度；断线不显示假的零度。
+        usb && !pose_ok ? "gimbal pose: unavailable" : fmt::format(
+          "gimbal yaw {:.2f} pitch {:.2f} deg",
+          usb ? board_feedback->state.yaw * 57.3 :
+            (tools::eulers(gimbal_q.toRotationMatrix(), 2, 1, 0) * 57.3)[0],
+          usb ? board_feedback->state.pitch * 57.3 :
+            (tools::eulers(gimbal_q.toRotationMatrix(), 2, 1, 0) * 57.3)[1]),
+        // [USB_SP 修改 结束]
+        {10, 90}, {255, 255, 255});
+      tools::draw_text(
+        img, fmt::format("detected:{} tracked:{} state:{}", detected_count, targets.size(), tracker.state()),
+        {10, 30}, {0, 255, 255});
+      if (camera_mode) {
+        // [USB_SP 修改 开始] 识别画面标记真实姿态状态。
+        tools::draw_text(img, usb ? (pose_ok ? "USB SP posture LIVE" : "USB SP STALE - control OFF")
+                                 : "fixed-camera posture (no IMU)", {10, 120}, {0, 255, 255});
+        // [USB_SP 修改 结束]
+      }
+      tools::draw_text(
+        img, fmt::format("tracking color: {} [R=red B=blue S=snap Q=quit]", tracking_color),
+        {10, 150}, {0, 255, 255});
+      tools::draw_text(img, performance.overlay(), {10, 180}, {0, 255, 255});
+      // 未进入 tracking 时也在追踪画面画出原始检测角点，无需再开第二个 detection 窗口
+      if (targets.empty()) {
+        for (const auto & armor : raw_armors) {
+          tools::draw_points(img, armor.points, {0, 215, 255});
+        }
+      }
     }
-    tools::draw_text(
-      img, fmt::format("tracking color: {} [R=red B=blue]", tracking_color),
-      {10, 150}, {0, 255, 255});
-    tools::draw_text(img, performance.overlay(), {10, 180}, {0, 255, 255});
 
     nlohmann::json data;
 
@@ -599,7 +602,7 @@ int main(int argc, char * argv[]) try
     data["cmd_yaw"] = command.yaw * 57.3;
     data["shoot"] = command.shoot;
     if (preview_planner) {
-      data["preview_mode"] = preview_data["computed_mode"]; // [USB_SP 修改]
+      data["preview_mode"] = preview_mode; // [USB_SP 修改]
       data["preview_control"] = preview_plan.control ? 1 : 0;
       data["preview_fire_request"] = preview_plan.fire ? 1 : 0;
       data["plan_yaw"] = preview_plan.yaw;
@@ -618,22 +621,23 @@ int main(int argc, char * argv[]) try
         last_t = t;
       }
 
-      std::vector<Eigen::Vector4d> armor_xyza_list;
+      if (render_frame) {
+        std::vector<Eigen::Vector4d> armor_xyza_list = target.armor_xyza_list();
+        for (const Eigen::Vector4d & xyza : armor_xyza_list) {
+          auto image_points =
+            solver.reproject_armor(xyza.head(3), xyza[3], target.armor_type, target.name);
+          tools::draw_points(img, image_points, {0, 255, 0});
+        }
 
-      // 当前帧target更新后
-      armor_xyza_list = target.armor_xyza_list();
-      for (const Eigen::Vector4d & xyza : armor_xyza_list) {
-        auto image_points =
-          solver.reproject_armor(xyza.head(3), xyza[3], target.armor_type, target.name);
-        tools::draw_points(img, image_points, {0, 255, 0});
+        // aimer瞄准位置
+        auto aim_point = aimer->debug_aim_point;
+        if (aim_point.valid) {
+          Eigen::Vector4d aim_xyza = aim_point.xyza;
+          auto image_points =
+            solver.reproject_armor(aim_xyza.head(3), aim_xyza[3], target.armor_type, target.name);
+          tools::draw_points(img, image_points, {0, 0, 255});
+        }
       }
-
-      // aimer瞄准位置
-      auto aim_point = aimer->debug_aim_point;
-      Eigen::Vector4d aim_xyza = aim_point.xyza;
-      auto image_points =
-        solver.reproject_armor(aim_xyza.head(3), aim_xyza[3], target.armor_type, target.name);
-      if (aim_point.valid) tools::draw_points(img, image_points, {0, 0, 255});
 
       // 观测器内部数据
       Eigen::VectorXd x = target.ekf_x();
@@ -664,45 +668,88 @@ int main(int argc, char * argv[]) try
 
     plotter.plot(data);
 
-    nlohmann::json metadata = {
-      {"source", camera_mode ? "camera" : "video"},
-      {"input", camera_mode ? yaml["camera_name"].as<std::string>() : video_path},
-      {"config", config_path},
-      {"model", yaml[model_key].as<std::string>()},
-      {"enemy_color", tracking_color},
-      {"frame", frame_count},
-      {"timestamp_seconds", t},
-      {"image_width", raw_input.cols},
-      {"image_height", raw_input.rows},
-      {"fixed_camera_posture", camera_mode && !usb}, // [USB_SP 修改]
-      {"usb_pose_valid", usb && pose_ok}, // [USB_SP 新增]
-      {"quaternion_wxyz", pose_ok ? nlohmann::json({w, x, y, z}) : nlohmann::json(nullptr)}, // [USB_SP 修改]
-      {"detected_count", detected_count},
-      {"after_color_filter_count", armors.size()},
-      {"tracked_count", targets.size()},
-      {"tracker_state", tracker.state()},
-      {"detections", detected_armors}};
-    if (preview_planner) metadata["control_preview"] = preview_data;
+    auto build_metadata = [&]() {
+      nlohmann::json detected_armors = nlohmann::json::array();
+      for (const auto & armor : raw_armors) {
+        nlohmann::json points = nlohmann::json::array();
+        for (const auto & point : armor.points) points.push_back({point.x, point.y});
+        detected_armors.push_back({
+          {"name", auto_aim::ARMOR_NAMES.at(armor.name)},
+          {"label", auto_aim::ARMOR_NAMES.at(armor.name)},
+          {"color", auto_aim::COLORS.at(armor.color)},
+          {"type", auto_aim::ARMOR_TYPES.at(armor.type)},
+          {"confidence", armor.confidence},
+          {"points", points}});
+      }
+      nlohmann::json meta = {
+        {"source", camera_mode ? "camera" : "video"},
+        {"input", camera_mode ? yaml["camera_name"].as<std::string>() : video_path},
+        {"config", config_path},
+        {"model", yaml[model_key].as<std::string>()},
+        {"enemy_color", tracking_color},
+        {"frame", frame_count},
+        {"timestamp_seconds", t},
+        {"image_width", raw_input.cols},
+        {"image_height", raw_input.rows},
+        {"fixed_camera_posture", camera_mode && !usb},
+        {"usb_pose_valid", usb && pose_ok},
+        {"quaternion_wxyz", pose_ok ? nlohmann::json({w, x, y, z}) : nlohmann::json(nullptr)},
+        {"detected_count", detected_count},
+        {"after_color_filter_count", armors.size()},
+        {"tracked_count", targets.size()},
+        {"tracker_state", tracker.state()},
+        {"detections", detected_armors}};
+      if (preview_planner) {
+        nlohmann::json preview_data = {
+          {"usb_enabled", usb != nullptr},
+          {"source", usb ? "MPC USB SP" : "MPC computation preview"},
+          {"enemy_color", tracking_color},
+          {"planning_bullet_speed_mps", effective_speed},
+          {"computed_mode", preview_mode},
+          {"control", preview_plan.control},
+          {"computed_fire_request", preview_plan.fire},
+          {"yaw_rad", preview_plan.yaw},
+          {"yaw_vel_rad_s", preview_plan.yaw_vel},
+          {"yaw_acc_rad_s2", preview_plan.yaw_acc},
+          {"pitch_rad", preview_plan.pitch},
+          {"pitch_vel_rad_s", preview_plan.pitch_vel},
+          {"pitch_acc_rad_s2", preview_plan.pitch_acc}};
+        if (usb) {
+          preview_data["rx_frames"] = latest_usb_stats.rx_frames;
+          preview_data["tx_frames"] = latest_usb_stats.tx_frames;
+          preview_data["tx_mode"] = latest_usb_stats.last_tx_mode;
+          preview_data["pose_valid"] = pose_ok;
+          preview_data["board_mode"] = board_feedback ? int(board_feedback->mode) : -1;
+          preview_data["reported_bullet_speed_mps"] = board_feedback ?
+            nlohmann::json(board_feedback->state.bullet_speed) : nlohmann::json(nullptr);
+          preview_data["bullet_speed_fallback"] = !board_feedback ||
+            board_feedback->state.bullet_speed < 10 || board_feedback->state.bullet_speed > 25;
+        }
+        meta["control_preview"] = std::move(preview_data);
+      }
+      return meta;
+    };
 
     ++processed_frames;
     last_frame = frame_count;
-    if (camera_mode && frame_count == 0) {
-      save_snapshot(frame_count, raw_input, img, metadata);
+    if (first_live_snapshot) {
+      save_snapshot(frame_count, raw_input, img, build_metadata());
       last_saved_frame = frame_count;
     }
-    if (headless && !camera_mode) {
-      last_raw = raw_input;
+    if (offline_headless_keep) {
+      last_raw = raw_input.clone();
       last_reprojection = img.clone();
-      last_metadata = metadata;
+      last_metadata = build_metadata();
     }
 
     const auto gui_start = std::chrono::steady_clock::now();
-    if (!headless) {
-      cv::Mat drawing;
+    if (refresh_gui) {
+      last_gui_refresh = gui_start;
       cv::resize(img, drawing, {}, 0.5, 0.5);  // 显示时缩小图片尺寸
       cv::imshow("reprojection", drawing);
-      if (!control_panel.empty()) cv::imshow(usb ? "USB SP control" : "control preview (NO USB)", control_panel); // [USB_SP 修改]
-      // [USB_SP 帧率优化] 处理窗口事件，缩短每轮显示等待以提高目标更新频率。
+      if (show_control_panel && !control_panel.empty())
+        cv::imshow(usb ? "USB SP control" : "control preview (NO USB)", control_panel);
+      // [USB_SP 帧率优化] 追踪画面按 ~30Hz 节流刷新，视觉与控制环路不阻塞全速运行。
       auto key = cv::waitKey(1);
       if (key == 'r' || key == 'R' || key == 'b' || key == 'B') {
         const std::string next_color = (key == 'r' || key == 'R') ? "red" : "blue";
@@ -717,7 +764,7 @@ int main(int argc, char * argv[]) try
         }
       }
       if (key == 's' || key == 'S') {
-        save_snapshot(frame_count, raw_input, img, metadata);
+        save_snapshot(frame_count, raw_input, img, build_metadata());
         last_saved_frame = frame_count;
       }
       if (key == 'q' || key == 'Q') break;
@@ -729,7 +776,7 @@ int main(int argc, char * argv[]) try
     if (performance.add({{
           ms(loop_start, image_received), ms(yolo_start, detect_finished),
           ms(tracker_start, aimer_start), ms(aimer_start, finish), ms(gui_start, loop_end),
-          ms(loop_start, loop_end), camera_mode ? ms(timestamp, loop_end) : 0.0},
+          ms(loop_start, loop_end), camera_mode ? ms(sdk_timestamp, loop_end) : 0.0},
           detected_count > 0, !targets.empty(), usb && pose_ok}, loop_end))
       performance.publish(performance_counters(), tracking_color, loop_end);
   }
