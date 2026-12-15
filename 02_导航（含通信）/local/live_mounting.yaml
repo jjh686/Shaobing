@@ -1,12 +1,47 @@
-# Camera facing forward; keep yaw AND pitch fixed for the entire session.
-# Do not mark confirmed until the missing measurements are filled in.
+# ============================================================
+# 底盘 <-> MID-360 安装配置（支持固定云台和随云台转动两种模式）
+# 唯一生效的外参文件：run_live_exploration.sh 的实时建图/导航都读这一份。
+# （local/measured_mounting.yaml 是 2026-11-10 的旧值，已撤销确认，不要再用）
+#
+# fixed_gimbal: false = 雷达随云台 yaw/pitch 转动（需要云台关节反馈）
+#   TF: base_footprint -> gimbal_yaw -> gimbal_pitch -> front_mid360
+#   base_footprint -> gimbal_yaw:      T = yaw_pivot_m, R = Rz(yaw)
+#   gimbal_yaw -> gimbal_pitch:        T = pitch_pivot_m, R = Ry(pitch)
+#   gimbal_pitch -> front_mid360:      T = lidar_translation_m,
+#                                      R = Rz(yaw)Ry(pitch)Rx(roll)
+#   关节角来自 chassis_node 发布的 gimbal_joint_state，并需 gimbal_state_valid
+#   为 true；默认关节名为 gimbal_yaw_joint / gimbal_pitch_joint。
+#   所有向量均用米；旋转顺序都是 R = Rz(yaw) * Ry(pitch) * Rx(roll)。
+#
+# 雷达随云台模式仍缺（必须实测，不能猜）：
+#   gimbal.yaw_pivot_m / pitch_pivot_m / lidar_translation_m
+#   gimbal.lidar_rotation_rpy_rad
+# 未确认时配置保持：
+#   configured: false
+#   gimbal.configured: false
+# 否则 lio_frames 会拒绝启动；动态模式下不会发布里程计/TF/点云，
+# motion_gate 也不会使能底盘。固定模式（fixed_gimbal: true）只使用
+# translation_m / rotation_rpy_rad（需顶层 configured: true）；
+# 动态模式只使用 gimbal 下的外参（需 gimbal.configured: true），二者不要互填。
+# ============================================================
 configured: false
-fixed_gimbal: true
+fixed_gimbal: false
 footprint_confirmed: true  # User: measured from the same rotation center to the whole vehicle's outer edges.
 parent_frame: base_footprint
 child_frame: front_mid360
+# 固定云台模式使用（fixed_gimbal: true）；当前为未确认的旧位置记录，姿态仍缺。
 translation_m: [0.044, 0.04425, 0.39336]  # User confirmed front-left of the chassis rotation center.
 rotation_rpy_rad: [null, null, null]  # T_base_lidar; Rz(yaw) Ry(pitch) Rx(roll)
+# 雷达随云台转动模式使用（fixed_gimbal: false）。以下均为待实测值，
+# 置 null 是为了防止误把估算/旧值当成实车外参。
+gimbal:
+  configured: false
+  yaw_joint: gimbal_yaw_joint
+  pitch_joint: gimbal_pitch_joint
+  yaw_pivot_m: [null, null, null]
+  pitch_pivot_m: [null, null, null]
+  lidar_translation_m: [null, null, null]
+  lidar_rotation_rpy_rad: [null, null, null]
 # User's measured bounding rectangle to the whole vehicle's outer edges.
 footprint_xy_m:
   - [0.29666, 0.46458]

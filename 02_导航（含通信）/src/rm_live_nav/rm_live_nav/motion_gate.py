@@ -10,10 +10,11 @@ from rclpy.qos import qos_profile_sensor_data, QoSProfile, DurabilityPolicy
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import Twist, TwistStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
-from sensor_msgs.msg import PointCloud2, LaserScan
+from sensor_msgs.msg import JointState, PointCloud2, LaserScan
 from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
 from .geometry import quaternion_matrix
+from .gimbal import JointStateTracker
 
 
 class MotionGate(Node):
@@ -27,6 +28,8 @@ class MotionGate(Node):
             raise ValueError('goal_owner must be exploration or decision')
         self.armed = False
         self.activity = (False, 0.)
+        self.waypoint_activity = (False, 0.)
+        self.waypoint_editor_activity = (False, 0.)
         self.received = {}
         self.source_stamps = {}
         self.command = None
@@ -36,6 +39,26 @@ class MotionGate(Node):
         self.position = None
         self.start_position = None
         self.radius = self.declare_parameter('stop_radius', 0.7).value
+        self.max_linear_speed = float(self.declare_parameter('max_linear_speed', 0.1).value)
+        self.max_angular_speed = float(self.declare_parameter('max_angular_speed', 0.25).value)
+        if (not math.isfinite(self.max_linear_speed) or self.max_linear_speed <= 0.0 or
+                not math.isfinite(self.max_angular_speed) or self.max_angular_speed <= 0.0):
+            raise ValueError('max_linear_speed and max_angular_speed must be finite and positive')
+        self.require_gimbal_state = self.declare_parameter(
+            'require_gimbal_state', False, ParameterDescriptor(read_only=True)).value
+        yaw_joint = self.declare_parameter('yaw_joint', 'gimbal_yaw_joint').value
+        pitch_joint = self.declare_parameter('pitch_joint', 'gimbal_pitch_joint').value
+        gimbal_timeout = self.declare_parameter('gimbal_timeout', 0.3).value
+        self.joint_tracker = None
+        if self.require_gimbal_state:
+            joint_topic = self.declare_parameter(
+                'gimbal_joint_state_topic', 'gimbal_joint_state').value
+            valid_topic = self.declare_parameter(
+                'gimbal_state_valid_topic', 'gimbal_state_valid').value
+            self.joint_tracker = JointStateTracker(yaw_joint, pitch_joint, gimbal_timeout)
+            self.create_subscription(JointState, joint_topic, self.gimbal_joint,
+                                     qos_profile_sensor_data)
+            self.create_subscription(Bool, valid_topic, self.gimbal_valid, 10)
         self.output = self.create_publisher(TwistStamped, 'live/cmd_vel', 1)
         self.ready_pub = self.create_publisher(Bool, 'live/navigation_ready', 1)
         self.owner_pub = self.create_publisher(
@@ -51,6 +74,9 @@ class MotionGate(Node):
         self.create_subscription(DiagnosticArray, 'diagnostics', self.diagnose, 5)
         self.create_subscription(Twist, 'live/cmd_vel_raw', self.cmd, 1)
         self.create_subscription(Bool, activity_topics[self.goal_owner], self.active, 1)
+        self.create_subscription(Bool, 'live/waypoint_active', self.waypoint_active, 1)
+        self.create_subscription(
+            Bool, 'live/waypoint_editor_active', self.waypoint_editor_active, 1)
         self.create_service(SetBool, 'motion_gate/set_enabled', self.enable)
         self.watchdog_clock = Clock(clock_type=ClockType.STEADY_TIME)
         self.create_timer(0.02, self.tick, clock=self.watchdog_clock)
@@ -65,6 +91,21 @@ class MotionGate(Node):
             self.source_stamps[name] = stamp
             return True
         return False
+
+    def gimbal_valid(self, msg):
+        if self.joint_tracker is not None:
+            self.joint_tracker.on_valid(msg, time.monotonic())
+
+    def gimbal_joint(self, msg):
+        if self.joint_tracker is not None:
+            self.joint_tracker.on_joint(
+                msg, self.get_clock().now().nanoseconds, time.monotonic())
+
+    def gimbal_healthy(self):
+        if not self.require_gimbal_state:
+            return True
+        return self.joint_tracker is not None and self.joint_tracker.fresh(
+            self.get_clock().now().nanoseconds, time.monotonic())
 
     def odom(self, msg):
         q = msg.pose.pose.orientation
@@ -99,15 +140,21 @@ class MotionGate(Node):
             self.command = (msg, time.monotonic(), self.get_clock().now().to_msg())
 
     def active(self, msg):
-        if not msg.data or not self.activity[0]:
-            self.command = None
         self.activity = (msg.data, time.monotonic())
+
+    def waypoint_active(self, msg):
+        self.waypoint_activity = (msg.data, time.monotonic())
+
+    def waypoint_editor_active(self, msg):
+        self.waypoint_editor_activity = (msg.data, time.monotonic())
 
     def health(self):
         now = time.monotonic()
         for name, ttl in [('raw_cloud', .3), ('odom', .3), ('scan', .3), ('map', 3.), ('diagnostics', 1.5)]:
             if now-self.received.get(name, 0.) > ttl:
                 return 'stale '+name
+        if not self.gimbal_healthy():
+            return 'stale gimbal joint state or invalid gimbal'
         if not self.level_pose:
             return 'chassis pose is tilted; verify mounting'
         if self.obstacle:
@@ -137,16 +184,22 @@ class MotionGate(Node):
         self.owner_pub.publish(String(data=self.goal_owner))
 
     def tick(self):
+        now = time.monotonic()
         reason = self.health()
-        if self.armed and self.activity[0] and time.monotonic()-self.activity[1] >= .3:
+        if self.armed and self.activity[0] and now-self.activity[1] >= .3:
             reason = f'stale {self.goal_owner} heartbeat'
+        if self.armed and self.waypoint_activity[0] and now-self.waypoint_activity[1] >= .3:
+            reason = 'stale waypoint heartbeat'
+        if (self.armed and self.waypoint_editor_activity[0] and
+                now-self.waypoint_editor_activity[1] >= .3):
+            reason = 'stale waypoint editor heartbeat'
         if reason:
             self.armed = False
             self.command = None
         # Frame health is independent of arming, so a disabled chassis can handshake.
         # Chassis diagnostics depend on frame_ready, so exclude that circular gate.
-        frame_ready = (self.level_pose and not self.obstacle and all(
-            time.monotonic()-self.received.get(k, 0.) < ttl
+        frame_ready = (self.level_pose and not self.obstacle and self.gimbal_healthy() and all(
+            now-self.received.get(k, 0.) < ttl
             for k, ttl in [('raw_cloud', .3), ('odom', .3), ('scan', .3), ('map', 3.)]))
         self.frame_pub.publish(Bool(data=bool(frame_ready)))
         values = {} if self.diagnostic is None else {v.key: v.value for v in self.diagnostic.values}
@@ -155,12 +208,16 @@ class MotionGate(Node):
         output = TwistStamped()
         output.header.stamp = self.get_clock().now().to_msg()
         output.header.frame_id = 'base_footprint'
-        active, received = self.activity
-        if ready and active and time.monotonic()-received < .3 and self.command and time.monotonic()-self.command[1] < .15:
+        active = (
+            (self.activity[0] and now - self.activity[1] < .3) or
+            (self.waypoint_activity[0] and now - self.waypoint_activity[1] < .3) or
+            (self.waypoint_editor_activity[0] and
+             now - self.waypoint_editor_activity[1] < .3))
+        if ready and active and self.command and now - self.command[1] < .15:
             cmd, _, stamp = self.command
-            scale = min(1., .1/max(math.hypot(cmd.linear.x, cmd.linear.y), 1e-12))
+            scale = min(1., self.max_linear_speed/max(math.hypot(cmd.linear.x, cmd.linear.y), 1e-12))
             output.twist.linear.x, output.twist.linear.y = cmd.linear.x*scale, cmd.linear.y*scale
-            output.twist.angular.z = max(-.25, min(.25, cmd.angular.z))
+            output.twist.angular.z = max(-self.max_angular_speed, min(self.max_angular_speed, cmd.angular.z))
             output.header.stamp = stamp  # Never refresh an old controller command's timestamp.
         self.output.publish(output)
         state = reason or ('enabled' if self.armed else 'disabled; manual enable required')

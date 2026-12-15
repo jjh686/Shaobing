@@ -32,6 +32,12 @@
 /* 分离加速/减速斜坡: 起步加速限在全向轮地面抓地力内(约1.0m/s²)防挠胎甩尾, 松杆减速保持干脆 */
 #define VT_ACCEL_SLEW_APS_PER_S 26000.0f // 200Hz 下每周期 130 aps
 #define VT_DECEL_SLEW_APS_PER_S 45000.0f // 200Hz 下每周期 225 aps
+/* 控制环周期, 必须与 robot_task.h 里 StartROBOTTASK 的 osDelay 一致 */
+#if defined(CHASSIS_BOARD) && !defined(ONE_BOARD)
+#define CHASSIS_LOOP_PERIOD_S 0.002f // 底盘板 500Hz
+#else
+#define CHASSIS_LOOP_PERIOD_S 0.005f // 单板/云台板 200Hz
+#endif
 
 
 /* 底盘应用包含的模块和信息存储,底盘是单例模式,因此不需要为底盘建立单独的结构体 */
@@ -262,7 +268,7 @@ static void LimitChassisOutput()
     const float d_rb = vt_rb - vt_cmd_rb;
     const float accel_dot = vt_cmd_lf * d_lf + vt_cmd_rf * d_rf + vt_cmd_lb * d_lb + vt_cmd_rb * d_rb;
     const float slew_rate = (accel_dot < 0.0f) ? VT_DECEL_SLEW_APS_PER_S : VT_ACCEL_SLEW_APS_PER_S;
-    const float max_step  = slew_rate * 0.005f;   // 200Hz → 5ms
+    const float max_step  = slew_rate * CHASSIS_LOOP_PERIOD_S;   // 每周期最大增量, 按实际控制周期算
     float max_d = fabsf(d_lf);
     if (fabsf(d_rf) > max_d) max_d = fabsf(d_rf);
     if (fabsf(d_lb) > max_d) max_d = fabsf(d_lb);

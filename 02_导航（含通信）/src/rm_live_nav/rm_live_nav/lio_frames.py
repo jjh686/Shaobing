@@ -1,18 +1,21 @@
-"""Convert Point-LIO's IMU pose into the fixed chassis pose and remove self points."""
+"""Convert Point-LIO's IMU pose into the chassis pose and remove self points."""
 from collections import deque
 import math
+import time
 import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
-from sensor_msgs.msg import PointCloud2, PointField
+from sensor_msgs.msg import JointState, PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
+from std_msgs.msg import Bool
 from tf2_ros import TransformBroadcaster
 import yaml
 from .geometry import (base_from_imu, matrix_quaternion, outside_footprint,
                        quaternion_matrix, rpy_matrix, validate_mounting)
+from .gimbal import JointStateTracker
 
 
 class LioFrames(Node):
@@ -21,10 +24,24 @@ class LioFrames(Node):
         self.mapping_only = self.declare_parameter('mapping_only', True).value
         self.frame = 'mapping_base' if self.mapping_only else 'base_footprint'
         self.footprint = None
+        self.mounting = None
+        self.joint_tracker = None
         if not self.mapping_only:
             with open(self.declare_parameter('mounting_config', '').value) as stream:
-                xyz, rpy, self.footprint = validate_mounting(yaml.safe_load(stream))
-            self.base_lidar_t, self.base_lidar_r = xyz, rpy_matrix(rpy)
+                self.mounting = validate_mounting(yaml.safe_load(stream))
+            self.footprint = self.mounting.footprint
+            if not self.mounting.fixed:
+                timeout = self.declare_parameter('gimbal_timeout', 0.3).value
+                max_hold = self.declare_parameter('gimbal_max_hold', 0.1).value
+                joint_topic = self.declare_parameter(
+                    'gimbal_joint_state_topic', 'gimbal_joint_state').value
+                valid_topic = self.declare_parameter(
+                    'gimbal_state_valid_topic', 'gimbal_state_valid').value
+                self.joint_tracker = JointStateTracker(
+                    self.mounting.yaw_joint, self.mounting.pitch_joint, timeout, max_hold)
+                self.create_subscription(JointState, joint_topic, self.joint_state,
+                                         qos_profile_sensor_data)
+                self.create_subscription(Bool, valid_topic, self.gimbal_valid, 10)
         self.imu_lidar_t = np.array(self.declare_parameter('imu_lidar_t', [-0.011, -0.02329, 0.04412]).value)
         self.imu_lidar_r = np.array(self.declare_parameter('imu_lidar_r', [1., 0., 0., 0., 1., 0., 0., 0., 1.]).value).reshape(3, 3)
         self.poses = deque(maxlen=100)
@@ -39,6 +56,16 @@ class LioFrames(Node):
     @staticmethod
     def stamp(msg):
         return msg.header.stamp.sec*1_000_000_000+msg.header.stamp.nanosec
+
+    def gimbal_valid(self, msg):
+        if self.joint_tracker is not None:
+            self.joint_tracker.on_valid(msg, time.monotonic())
+
+    def joint_state(self, msg):
+        if self.joint_tracker is None:
+            return
+        self.joint_tracker.on_joint(
+            msg, self.get_clock().now().nanoseconds, time.monotonic())
 
     def odom(self, msg):
         stamp = self.stamp(msg)
@@ -57,8 +84,17 @@ class LioFrames(Node):
             yaw = math.atan2(rotation[1, 0], rotation[0, 0])
             rotation = rpy_matrix((0., 0., yaw))
         else:
-            rotation, position = base_from_imu(rotation, position, self.base_lidar_t,
-                self.base_lidar_r, self.imu_lidar_t, self.imu_lidar_r)
+            base_lidar_t, base_lidar_r = None, None
+            if self.mounting.fixed:
+                base_lidar_t, base_lidar_r = self.mounting.base_lidar()
+            else:
+                joints = self.joint_tracker.sample_at(
+                    stamp, self.get_clock().now().nanoseconds, time.monotonic())
+                if joints is None:
+                    return
+                base_lidar_t, base_lidar_r = self.mounting.base_lidar(*joints)
+            rotation, position = base_from_imu(rotation, position, base_lidar_t,
+                base_lidar_r, self.imu_lidar_t, self.imu_lidar_r)
         quat = matrix_quaternion(rotation)
         out = Odometry()
         out.header, out.child_frame_id = msg.header, self.frame

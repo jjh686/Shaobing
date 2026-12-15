@@ -128,7 +128,14 @@ __attribute__((noreturn)) void StartROBOTTASK(void const *argument)
         robot_dt = DWT_GetTimeline_ms() - robot_start;
         if (robot_dt > 5)
             LOGERROR("[freeRTOS] ROBOT core Task is being DELAY! dt = [%d]", (int)robot_dt);
+#if defined(CHASSIS_BOARD) && !defined(ONE_BOARD)
+        // 底盘板 500Hz: 板间 CAN 命令组窗口只有 10ms(NC_GROUP_MS),
+        // 200Hz 时排空延迟最坏就占掉 5ms, 余量太小, 这里提到 500Hz。
+        // 改动须与 chassis.c 的 CHASSIS_LOOP_PERIOD_S 同步。
+        osDelay(2);
+#else
         osDelay(5);
+#endif
     }
 }
 

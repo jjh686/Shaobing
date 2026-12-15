@@ -12,10 +12,12 @@ case "$live_mode" in
     cd "$RM_NAV_RUNTIME"
     exec colcon --log-base "$RM_NAV_RUNTIME/log/build-live" build --symlink-install \
       --executor sequential --base-paths "$RM_NAV_RUNTIME/source/src/rm_live_nav" \
+      "$RM_NAV_RUNTIME/source/src/goal_approach_controller" \
       "$RM_NAV_RUNTIME/source/src/rm_chassis_comm" \
       "$RM_NAV_RUNTIME/source/src/pb2025_sentry_nav/point_lio" \
       "$RM_NAV_RUNTIME/source/src/pb2025_sentry_nav/pointcloud_to_laserscan" \
-      --packages-select rm_live_nav rm_chassis_comm point_lio pointcloud_to_laserscan \
+      "$RM_NAV_RUNTIME/source/src/waypoint_editor" \
+      --packages-select rm_live_nav goal_approach_controller rm_chassis_comm point_lio pointcloud_to_laserscan waypoint_editor \
       --build-base "$RM_NAV_RUNTIME/build" --install-base "$RM_NAV_RUNTIME/install" \
       --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF ;;
   mapping) live_nav=false; live_connect=false; live_driver=true; live_port=/dev/unused ;;

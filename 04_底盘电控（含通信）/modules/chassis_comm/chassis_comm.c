@@ -41,7 +41,11 @@ bool ChassisCommReceive(ChassisComm *state, uint16_t id, unsigned dlc,
     rm_command_t command;
     uint8_t frame[RM_FRAME_SIZE];
     if ((uint32_t)(now_ms - received_ms) > NC_GROUP_MS) {
-        ChassisCommRxFault(state);
+        /* 过期帧只丢弃并计数, 不再拉 RxFault。
+           RxFault 会闩锁到下一个 ENABLE 帧(遥控 CH7 复位)才解除, CAN 中断
+           忙一次 / 任务被抢占一次就整链断开, 表现为"丢帧要重启". 丢弃即可:
+           下一组命令 (10 ms 后) 会照常重建。 */
+        state->stale_dropped++;
         return false;
     }
     if (!nc_rx_push(&state->receiver, NC_COMMAND_BASE, id, false, false, dlc,
