@@ -29,9 +29,16 @@
 #define HALF_WHEEL_BASE (WHEEL_BASE / 2.0f)     // 半轴距
 #define HALF_TRACK_WIDTH (TRACK_WIDTH / 2.0f)   // 半轮距
 #define PERIMETER_WHEEL (RADIUS_WHEEL * 2 * PI) // 轮子周长
-/* 分离加速/减速斜坡: 起步加速限在全向轮地面抓地力内(约1.0m/s²)防挠胎甩尾, 松杆减速保持干脆 */
-#define VT_ACCEL_SLEW_APS_PER_S 26000.0f // 200Hz 下每周期 130 aps
-#define VT_DECEL_SLEW_APS_PER_S 45000.0f // 200Hz 下每周期 225 aps
+/* 云台系加速度斜坡: 在 cos/sin 坐标旋转之前限速, 既保留起步防挠胎/松杆快刹手感,
+ * 又避免小陀螺高速自旋时把正弦轮速削成滞后三角波导致前进方向偏斜。
+ * 换算: 全向轮 OMNI_KX/KY ≈ 0.707, OMNI_KW ≈ 4.023 -> 等效轮速斜坡仍为 26000 / 45000 aps/s */
+#define VT_ACCEL_SLEW_APS_PER_S 26000.0f
+#define VT_DECEL_SLEW_APS_PER_S 45000.0f
+#define VX_ACCEL_SLEW_PER_S     36000.0f /* 平移加速斜坡 (≈25500 aps/s 轮速) */
+#define VX_DECEL_SLEW_PER_S     64000.0f /* 平移减速斜坡 (≈45000 aps/s 轮速) */
+#define WZ_ACCEL_SLEW_PER_S      6500.0f /* 旋转加速斜坡 (≈26000 aps/s 轮速) */
+#define WZ_DECEL_SLEW_PER_S     11200.0f /* 旋转减速斜坡 (≈45000 aps/s 轮速) */
+#define VT_MAX_APS              42000.0f /* 单轮最大目标转速 (7000 RPM), 超限时四轮等比例缩放防歪向 */
 /* 控制环周期, 必须与 robot_task.h 里 StartROBOTTASK 的 osDelay 一致 */
 #if defined(CHASSIS_BOARD) && !defined(ONE_BOARD)
 #define CHASSIS_LOOP_PERIOD_S 0.002f // 底盘板 500Hz
@@ -69,7 +76,8 @@ static DJIMotorInstance *motor_lf, *motor_rf, *motor_lb, *motor_rb; // left righ
 static float chassis_vx, chassis_vy;                      // 将云台系的速度投影到底盘
 static float vt_lf, vt_rf, vt_lb, vt_rb;                  // 底盘速度解算后的临时输出,待进行限幅
 
-static float vt_cmd_lf, vt_cmd_rf, vt_cmd_lb, vt_cmd_rb;  // 斜坡限速后的实际下发值
+static float vt_cmd_lf, vt_cmd_rf, vt_cmd_lb, vt_cmd_rb;  // 最终下发的四轮目标值
+static float vx_cmd_slew, vy_cmd_slew, wz_cmd_slew;       // 云台系斜坡后的速度指令
 
 /* ---------------- 调试镜像变量 ----------------
  * 仅为方便调试器/波形观察而存在, 不参与任何控制逻辑.
@@ -175,10 +183,10 @@ void ChassisInit()
  */
 static void MecanumCalculate()
 {
-    vt_lf = -chassis_vx - chassis_vy - chassis_cmd_recv.wz * LF_CENTER;
-    vt_rf = -chassis_vx + chassis_vy - chassis_cmd_recv.wz * RF_CENTER;
-    vt_lb = chassis_vx - chassis_vy - chassis_cmd_recv.wz * LB_CENTER;
-    vt_rb = chassis_vx + chassis_vy - chassis_cmd_recv.wz * RB_CENTER;
+    vt_lf = -chassis_vx - chassis_vy - wz_cmd_slew * LF_CENTER;
+    vt_rf = -chassis_vx + chassis_vy - wz_cmd_slew * RF_CENTER;
+    vt_lb = chassis_vx - chassis_vy - wz_cmd_slew * LB_CENTER;
+    vt_rb = chassis_vx + chassis_vy - wz_cmd_slew * RB_CENTER;
 }
 
 #else /* ---------------- CHASSIS_OMNI: 四轮X型全向轮 ---------------- */
@@ -210,7 +218,7 @@ static void MecanumCalculate()
  */
 static void OmniCalculate()
 {
-    const float w = chassis_cmd_recv.wz * OMNI_KW;
+    const float w = wz_cmd_slew * OMNI_KW;
 
     vt_lf =  OMNI_KX * chassis_vx + OMNI_KY * chassis_vy + w;
     vt_rf = -OMNI_KX * chassis_vx + OMNI_KY * chassis_vy + w;
@@ -254,6 +262,9 @@ static void LimitChassisOutput()
         DJIMotorStop(motor_rb);
 
         /* 斜坡状态清零, 避免恢复瞬间冲一下 */
+        vx_cmd_slew = 0.0f;
+        vy_cmd_slew = 0.0f;
+        wz_cmd_slew = 0.0f;
         vt_cmd_lf = 0.0f;
         vt_cmd_rf = 0.0f;
         vt_cmd_lb = 0.0f;
@@ -261,25 +272,19 @@ static void LimitChassisOutput()
         return;
     }
 
-    /* 四轮等比例同步斜坡限速: 加速走抓地安全斜坡防挠胎甩尾, 减速/刹车走快斜坡 */
-    const float d_lf = vt_lf - vt_cmd_lf;
-    const float d_rf = vt_rf - vt_cmd_rf;
-    const float d_lb = vt_lb - vt_cmd_lb;
-    const float d_rb = vt_rb - vt_cmd_rb;
-    const float accel_dot = vt_cmd_lf * d_lf + vt_cmd_rf * d_rf + vt_cmd_lb * d_lb + vt_cmd_rb * d_rb;
-    const float slew_rate = (accel_dot < 0.0f) ? VT_DECEL_SLEW_APS_PER_S : VT_ACCEL_SLEW_APS_PER_S;
-    const float max_step  = slew_rate * CHASSIS_LOOP_PERIOD_S;   // 每周期最大增量, 按实际控制周期算
-    float max_d = fabsf(d_lf);
-    if (fabsf(d_rf) > max_d) max_d = fabsf(d_rf);
-    if (fabsf(d_lb) > max_d) max_d = fabsf(d_lb);
-    if (fabsf(d_rb) > max_d) max_d = fabsf(d_rb);
-    if (max_d > max_step && max_d > 1e-6f)
+    /* 加减速斜坡已在旋转映射前的云台系完成; 此处仅做四轮等比例物理转速限幅,
+     * 避免极端平移+自旋叠加时单轮饱和导致行进方向畸变 */
+    float max_vt = fabsf(vt_lf);
+    if (fabsf(vt_rf) > max_vt) max_vt = fabsf(vt_rf);
+    if (fabsf(vt_lb) > max_vt) max_vt = fabsf(vt_lb);
+    if (fabsf(vt_rb) > max_vt) max_vt = fabsf(vt_rb);
+    if (max_vt > VT_MAX_APS)
     {
-        const float scale = max_step / max_d;
-        vt_cmd_lf += d_lf * scale;
-        vt_cmd_rf += d_rf * scale;
-        vt_cmd_lb += d_lb * scale;
-        vt_cmd_rb += d_rb * scale;
+        const float scale = VT_MAX_APS / max_vt;
+        vt_cmd_lf = vt_lf * scale;
+        vt_cmd_rf = vt_rf * scale;
+        vt_cmd_lb = vt_lb * scale;
+        vt_cmd_rb = vt_rb * scale;
     }
     else
     {
@@ -465,6 +470,36 @@ void ChassisTask()
         break;
     }
 
+    /* 云台系速度矢量斜坡限加速度 (旋转投影之前执行, 小陀螺稳态直行时零削波、零相位滞后) */
+    if (chassis_cmd_recv.chassis_mode != CHASSIS_ZERO_FORCE)
+    {
+        /* 1) 平移 (vx, vy) 二维矢量同步斜坡, 保证斜向加减速不拐弯 */
+        const float dvx = chassis_cmd_recv.vx - vx_cmd_slew;
+        const float dvy = chassis_cmd_recv.vy - vy_cmd_slew;
+        const float v_dot = vx_cmd_slew * dvx + vy_cmd_slew * dvy;
+        const float v_step = ((v_dot < 0.0f) ? VX_DECEL_SLEW_PER_S : VX_ACCEL_SLEW_PER_S) * CHASSIS_LOOP_PERIOD_S;
+        const float v_dist = sqrtf(dvx * dvx + dvy * dvy);
+        if (v_dist > v_step && v_dist > 1e-6f)
+        {
+            const float s = v_step / v_dist;
+            vx_cmd_slew += dvx * s;
+            vy_cmd_slew += dvy * s;
+        }
+        else
+        {
+            vx_cmd_slew = chassis_cmd_recv.vx;
+            vy_cmd_slew = chassis_cmd_recv.vy;
+        }
+
+        /* 2) 旋转 wz 一维斜坡 */
+        const float dwz = chassis_cmd_recv.wz - wz_cmd_slew;
+        const float w_step = ((wz_cmd_slew * dwz < 0.0f) ? WZ_DECEL_SLEW_PER_S : WZ_ACCEL_SLEW_PER_S) * CHASSIS_LOOP_PERIOD_S;
+        if (fabsf(dwz) > w_step)
+            wz_cmd_slew += (dwz > 0.0f) ? w_step : -w_step;
+        else
+            wz_cmd_slew = chassis_cmd_recv.wz;
+    }
+
     // 根据云台和底盘的角度offset将控制量映射到底盘坐标系上
     // 底盘逆时针旋转为角度正方向;云台命令的方向以云台指向的方向为x,采用右手系(x指向正北时y在正东)
     static float sin_theta, cos_theta;
@@ -472,8 +507,8 @@ void ChassisTask()
     float theta = CHASSIS_COMM_VY_SIGN * chassis_cmd_recv.offset_angle * DEGREE_2_RAD;
     cos_theta = arm_cos_f32(theta);
     sin_theta = arm_sin_f32(theta);
-    chassis_vx = chassis_cmd_recv.vx * cos_theta - chassis_cmd_recv.vy * sin_theta;
-    chassis_vy = chassis_cmd_recv.vx * sin_theta + chassis_cmd_recv.vy * cos_theta;
+    chassis_vx = vx_cmd_slew * cos_theta - vy_cmd_slew * sin_theta;
+    chassis_vy = vx_cmd_slew * sin_theta + vy_cmd_slew * cos_theta;
 
     // 根据控制模式进行正运动学解算,计算底盘输出
     #if defined(CHASSIS_OMNI)
