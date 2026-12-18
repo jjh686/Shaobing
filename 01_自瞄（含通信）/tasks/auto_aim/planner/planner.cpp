@@ -1,5 +1,7 @@
 #include "planner.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 #include "tools/math_tools.hpp"
@@ -10,6 +12,16 @@ using namespace std::chrono_literals;
 
 namespace auto_aim
 {
+namespace
+{
+// 选板迟滞(m)：新板必须比当前锁定板近 3cm 以上才切换，抑制临界角单帧反复切板
+constexpr double kArmorSwitchHysteresisM = 0.03;
+// 单步角度跳变门限(rad, ~4.6°)：过滤跨板/异常跳变引起的假差分速度尖峰
+constexpr double kArmorSwitchJumpRad = 0.08;
+// 喂给 TinyMPC 参考轨迹的角速度物理上限(rad/s)
+constexpr double kMaxRefYawVelRadS = 3.5;
+constexpr double kMaxRefPitchVelRadS = 2.0;
+}  // namespace
 Planner::Planner(const std::string & config_path)
 {
   auto yaml = tools::load(config_path);
@@ -31,27 +43,33 @@ Plan Planner::plan(Target target, double bullet_speed)
     bullet_speed = 22;
   }
 
-  // 1. Predict fly_time
-  Eigen::Vector3d xyz;
-  auto min_dist = 1e10;
-  for (auto & xyza : target.armor_xyza_list()) {
-    auto dist = xyza.head<2>().norm();
-    if (dist < min_dist) {
-      min_dist = dist;
-      xyz = xyza.head<3>();
-    }
+  // 1. Predict fly_time (with hysteresis-stabilized armor selection)
+  const auto initial_armors = target.armor_xyza_list();
+  if (initial_armors.empty()) {
+    selected_armor_id_ = -1;
+    return {false};
   }
+  const int fly_id = select_armor_index(initial_armors, selected_armor_id_);
+  const Eigen::Vector3d xyz = initial_armors[fly_id].head<3>();
+  const double min_dist = xyz.head<2>().norm();
   auto bullet_traj = tools::Trajectory(bullet_speed, min_dist, xyz.z());
+  if (bullet_traj.unsolvable) {
+    tools::logger()->warn("Unsolvable target {:.2f}", bullet_speed);
+    return {false};
+  }
   target.predict(bullet_traj.fly_time);
 
   // 2. Get trajectory
   double yaw0;
   Trajectory traj;
   try {
-    yaw0 = aim(target, bullet_speed)(0);
+    const auto center_aim = aim(target, bullet_speed, selected_armor_id_);
+    selected_armor_id_ = center_aim.armor_id;
+    yaw0 = center_aim.yaw;
     traj = get_trajectory(target, yaw0, bullet_speed);
   } catch (const std::exception & e) {
     tools::logger()->warn("Unsolvable target {:.2f}", bullet_speed);
+    selected_armor_id_ = -1;
     return {false};
   }
 
@@ -95,7 +113,10 @@ Plan Planner::plan(Target target, double bullet_speed)
 
 Plan Planner::plan(std::optional<Target> target, double bullet_speed)
 {
-  if (!target.has_value()) return {false};
+  if (!target.has_value()) {
+    selected_armor_id_ = -1;
+    return {false};
+  }
 
   double delay_time =
     std::abs(target->ekf_x()[7]) > decision_speed_ ? high_speed_delay_time_ : low_speed_delay_time_;
@@ -153,50 +174,103 @@ void Planner::setup_pitch_solver(const std::string & config_path)
   pitch_solver_->settings->max_iter = 10;
 }
 
-Eigen::Matrix<double, 2, 1> Planner::aim(const Target & target, double bullet_speed)
+int Planner::select_armor_index(
+  const std::vector<Eigen::Vector4d> & armor_list, int preferred_id) const
 {
-  Eigen::Vector3d xyz;
-  double yaw;
-  auto min_dist = 1e10;
-
-  for (auto & xyza : target.armor_xyza_list()) {
-    auto dist = xyza.head<2>().norm();
+  int best_id = 0;
+  double min_dist = 1e10;
+  for (int i = 0; i < static_cast<int>(armor_list.size()); ++i) {
+    const double dist = armor_list[i].head<2>().norm();
     if (dist < min_dist) {
       min_dist = dist;
-      xyz = xyza.head<3>();
-      yaw = xyza[3];
+      best_id = i;
     }
   }
-  debug_xyza = Eigen::Vector4d(xyz.x(), xyz.y(), xyz.z(), yaw);
 
-  auto azim = std::atan2(xyz.y(), xyz.x());
-  auto bullet_traj = tools::Trajectory(bullet_speed, min_dist, xyz.z());
+  if (preferred_id >= 0 && preferred_id < static_cast<int>(armor_list.size())) {
+    const double pref_dist = armor_list[preferred_id].head<2>().norm();
+    if (pref_dist <= min_dist + kArmorSwitchHysteresisM) {
+      return preferred_id;
+    }
+  }
+  return best_id;
+}
+
+Planner::AimPoint Planner::aim(const Target & target, double bullet_speed, int preferred_id)
+{
+  const auto armor_list = target.armor_xyza_list();
+  if (armor_list.empty()) throw std::runtime_error("Empty armor list!");
+
+  const int chosen_id = select_armor_index(armor_list, preferred_id);
+  const Eigen::Vector4d & chosen = armor_list[chosen_id];
+  const Eigen::Vector3d xyz = chosen.head<3>();
+  const double dist = xyz.head<2>().norm();
+  debug_xyza = chosen;
+
+  const auto azim = std::atan2(xyz.y(), xyz.x());
+  const auto bullet_traj = tools::Trajectory(bullet_speed, dist, xyz.z());
   if (bullet_traj.unsolvable) throw std::runtime_error("Unsolvable bullet trajectory!");
 
-  return {tools::limit_rad(azim + yaw_offset_), -bullet_traj.pitch - pitch_offset_};
+  return {tools::limit_rad(azim + yaw_offset_), -bullet_traj.pitch - pitch_offset_, chosen_id};
 }
 
 Trajectory Planner::get_trajectory(Target & target, double yaw0, double bullet_speed)
 {
   Trajectory traj;
+  int traj_armor_id = selected_armor_id_;
 
   target.predict(-DT * (HALF_HORIZON + 1));
-  auto yaw_pitch_last = aim(target, bullet_speed);
+  auto last = aim(target, bullet_speed, traj_armor_id);
+  traj_armor_id = last.armor_id;
 
-  target.predict(DT);  // [0] = -HALF_HORIZON * DT -> [HHALF_HORIZON] = 0
-  auto yaw_pitch = aim(target, bullet_speed);
+  target.predict(DT);  // [0] = -HALF_HORIZON * DT -> [HALF_HORIZON] = 0
+  auto curr = aim(target, bullet_speed, traj_armor_id);
+  traj_armor_id = curr.armor_id;
+
+  double prev_yaw_vel = 0.0;
+  double prev_pitch_vel = 0.0;
 
   for (int i = 0; i < HORIZON; i++) {
     target.predict(DT);
-    auto yaw_pitch_next = aim(target, bullet_speed);
+    auto next = aim(target, bullet_speed, traj_armor_id);
+    traj_armor_id = next.armor_id;
 
-    auto yaw_vel = tools::limit_rad(yaw_pitch_next(0) - yaw_pitch_last(0)) / (2 * DT);
-    auto pitch_vel = (yaw_pitch_next(1) - yaw_pitch_last(1)) / (2 * DT);
+    // 仅在同一块装甲板上做数值差分，跨板切换时退回同板单侧差分或沿用前值，
+    // 彻底杜绝切板角度阶跃被 2*DT 放大成 ±500°/s 的假参考速度。
+    double yaw_vel = prev_yaw_vel;
+    double pitch_vel = prev_pitch_vel;
+    if (next.armor_id == curr.armor_id && curr.armor_id == last.armor_id) {
+      const double dy = tools::limit_rad(next.yaw - last.yaw);
+      const double dp = next.pitch - last.pitch;
+      if (std::abs(dy) <= kArmorSwitchJumpRad && std::abs(dp) <= kArmorSwitchJumpRad) {
+        yaw_vel = dy / (2.0 * DT);
+        pitch_vel = dp / (2.0 * DT);
+      }
+    } else if (next.armor_id == curr.armor_id) {
+      const double dy = tools::limit_rad(next.yaw - curr.yaw);
+      const double dp = next.pitch - curr.pitch;
+      if (std::abs(dy) <= kArmorSwitchJumpRad && std::abs(dp) <= kArmorSwitchJumpRad) {
+        yaw_vel = dy / DT;
+        pitch_vel = dp / DT;
+      }
+    } else if (curr.armor_id == last.armor_id) {
+      const double dy = tools::limit_rad(curr.yaw - last.yaw);
+      const double dp = curr.pitch - last.pitch;
+      if (std::abs(dy) <= kArmorSwitchJumpRad && std::abs(dp) <= kArmorSwitchJumpRad) {
+        yaw_vel = dy / DT;
+        pitch_vel = dp / DT;
+      }
+    }
 
-    traj.col(i) << tools::limit_rad(yaw_pitch(0) - yaw0), yaw_vel, yaw_pitch(1), pitch_vel;
+    yaw_vel = std::clamp(yaw_vel, -kMaxRefYawVelRadS, kMaxRefYawVelRadS);
+    pitch_vel = std::clamp(pitch_vel, -kMaxRefPitchVelRadS, kMaxRefPitchVelRadS);
+    prev_yaw_vel = yaw_vel;
+    prev_pitch_vel = pitch_vel;
 
-    yaw_pitch_last = yaw_pitch;
-    yaw_pitch = yaw_pitch_next;
+    traj.col(i) << tools::limit_rad(curr.yaw - yaw0), yaw_vel, curr.pitch, pitch_vel;
+
+    last = curr;
+    curr = next;
   }
 
   return traj;

@@ -252,8 +252,8 @@ static void BindingsAndConfiguredGains(void)
     CHECK(configs[1].can_init_config.tx_id == 2);
     CHECK(yaw_stub.speed_controller.context == &yaw_speed_axis);
     CHECK(pitch_stub.speed_controller.context == &pitch_speed_axis);
-    CHECK(yaw_speed_axis.pi.config.reset_i_on_ref_reversal == 0);
-    CHECK(pitch_speed_axis.pi.config.reset_i_on_ref_reversal == 1);
+    CHECK(yaw_speed_axis.pi.config.reset_i_on_ref_reversal == GIMBAL_YAW_RESET_I_ON_REVERSAL);
+    CHECK(pitch_speed_axis.pi.config.reset_i_on_ref_reversal == GIMBAL_PITCH_RESET_I_ON_REVERSAL);
     Near(yaw_speed_axis.pi.config.reversal_ref_min_rad_s, GIMBAL_YAW_ANGLE_KP * GIMBAL_YAW_ANGLE_DEADBAND_RAD, 1e-7f);
     Near(yaw_speed_axis.pi.config.max_dt_s, 0.03f, 1e-7f);
     /* Both axes use the commissioned configuration, without hidden overrides. */
@@ -648,9 +648,8 @@ static void PitchAssistRoutingAndLimits(void)
     for (int i=0;i<150;++i) Step(&pitch_stub,0,0.5f);
     Near(pitch_assist.gravity_nm,0.5f,1e-5f);
     float combined=Step(&pitch_stub,0,0.5f);
-    /* 总装里除重力项外还叠加了按指令速度的速度前馈，本组只验证重力路由，
-     * 因此把前馈按实际Ref一并计入期望。 */
-    float ff_nm=GIMBAL_PITCH_SPEED_FF_NM*speed->Ref/GIMBAL_PITCH_SPEED_LIMIT_RAD_S;
+    /* 总装里除重力项外还叠加了平滑 tanh 速度型动摩擦前馈，本组验证重力与前馈总装一致。 */
+    float ff_nm = GimbalPitchSpeedFfNm(speed->Ref);
     Near(combined-speed->Output,(0.5f+ff_nm)/GIMBAL_PITCH_DM_NM_PER_COMMAND,0.001f);
     CHECK(pitch_stub.applied_callback == GimbalPitchApplied);
     pitch_stub.applied_callback(pitch_stub.applied_context,speed,combined,0,DM_PITCH_GATE_ENVELOPE);
@@ -733,6 +732,41 @@ static void PitchVisualSettlingAndModeIsolation(void)
     Near(pitch_speed_axis.pi.config.ki,0,1e-6f);
     CHECK(primask==0);
 }
+static void VisionVelFfFilteringClampsSpikes(void)
+{
+    Prepare();
+    incoming_command.gimbal_mode = GIMBAL_VISION_MODE;
+    incoming_command.yaw = 0.0f;
+    incoming_command.pitch = 0.0f;
+    incoming_command.yaw_vel_ff = 20.0f;   /* 1146 deg/s 异常视觉尖峰 */
+    incoming_command.pitch_vel_ff = -10.0f;
+    GimbalTask();
+    ApplyReset(&yaw_stub, 0);
+    ApplyReset(&pitch_stub, 0);
+    next_dt_s = 0.001f;
+    CHECK(isfinite(Step(&yaw_stub, 0.0f, 0.0f)));
+    CHECK(isfinite(Step(&pitch_stub, 0.0f, 0.0f)));
+    /* 单步 1ms 必须被加速度斜坡严格限制，绝不能瞬间把尖峰灌进速度环。 */
+    CHECK(yaw_vel_ff_rad_s > 0.0f &&
+          yaw_vel_ff_rad_s <= GIMBAL_YAW_VISION_VEL_FF_ACCEL_RAD_S2 * next_dt_s + 1e-6f);
+    CHECK(pitch_vel_ff_state < 0.0f &&
+          fabsf(pitch_vel_ff_state) <= GIMBAL_PITCH_VISION_VEL_FF_ACCEL_RAD_S2 * next_dt_s + 1e-6f);
+    /* 持续 500ms 后必须收敛在物理上限之内。 */
+    for (int i = 0; i < 500; ++i) {
+        CHECK(isfinite(Step(&yaw_stub, 0.0f, 0.0f)));
+        CHECK(isfinite(Step(&pitch_stub, 0.0f, 0.0f)));
+    }
+    CHECK(yaw_vel_ff_rad_s <= GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S + 1e-6f);
+    CHECK(fabsf(pitch_vel_ff_state) <= GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S + 1e-6f);
+    /* 退出视觉模式时速度前馈状态立即清零。 */
+    incoming_command.gimbal_mode = GIMBAL_GYRO_MODE;
+    GimbalTask();
+    CHECK(isfinite(Step(&yaw_stub, 0.0f, 0.0f)));
+    CHECK(isfinite(Step(&pitch_stub, 0.0f, 0.0f)));
+    Near(yaw_vel_ff_rad_s, 0.0f, 1e-6f);
+    Near(pitch_vel_ff_state, 0.0f, 1e-6f);
+    CHECK(primask == 0);
+}
 int main(void)
 {
     memset(&snapshot, 0, sizeof(snapshot));
@@ -745,6 +779,7 @@ int main(void)
         InvalidDataRemainsNan, YawSlipRingAndPitchImuLimits, HealthStillDisables,
         PitchAssistRoutingAndLimits, PitchSmallTargetsKeepBuildingOutput,
         PitchVisualSettlingAndModeIsolation,
+        VisionVelFfFilteringClampsSpikes,
         TraceKeepsTrackingTail,
         FailedPitchInitKeepsYawStopped
     };

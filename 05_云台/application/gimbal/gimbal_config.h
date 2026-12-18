@@ -96,8 +96,8 @@
  * 抖动减轻，故本轮停在900。800 试过，与900差别不明显，回900以保持与上一版
  * 板内固件一致，便于单独验证重力前馈这一项。提速不要再靠抬Kp。 */
 #define GIMBAL_PITCH_SPEED_KP 650.0f
-/* Yaw 速度环积分：保持 Ki/Kp ≈ 0.56 rad/s 低相位滞后，避免诱发振荡。 */
-#define GIMBAL_YAW_SPEED_KI 2000.0f
+/* Yaw 速度环积分：保持 Ki/Kp ≈ 0.67 rad/s 低相位滞后，同时缩短慢速静摩擦起步爬坡时间。 */
+#define GIMBAL_YAW_SPEED_KI 3200.0f
 /* Single-parameter follow-up: Ki=200 reduced oscillation but the user reports
  * frequent missed/late pitch motion. Use 500 to build support 2.5x faster at
  * the same speed error; retain the speed/braking limits and 1 Nm I capacity.
@@ -109,11 +109,15 @@
  * 保证严格无源稳定，零滞后抵消高速追踪约 83% 反电动势。 */
 #define GIMBAL_YAW_BEMF_FF_PER_APS 13.0f
 #define GIMBAL_YAW_BEMF_FF_MAX 10000.0f
-/* 视觉 Yaw/Pitch 速度前馈(rad/s)；关闭零点摩擦冲击前馈(实测会引入无阻尼刚度并诱发 2.3Hz 自激)。 */
+/* 视觉 Yaw/Pitch 速度前馈(rad/s)及整形参数：
+ * 经一阶低通(12ms) + 加速度斜坡限幅 + 物理上限钳位，滤除视觉切板/噪点尖峰同时保持动态跟手。 */
 #define GIMBAL_YAW_VISION_VEL_FF_GAIN 0.95f
-#define GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S (300.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S (160.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_YAW_VISION_VEL_FF_ACCEL_RAD_S2 (900.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_PITCH_VISION_VEL_FF_GAIN 0.75f
-#define GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S (120.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S (90.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_VISION_VEL_FF_ACCEL_RAD_S2 (600.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_VISION_VEL_FF_LPF_TAU_S 0.012f
 #define GIMBAL_YAW_FRICTION_FF_COUNTS 0.0f
 #define GIMBAL_YAW_FRICTION_VEL_RAD_S 0.20f
 /* 1200*0.0005 = 0.60 Nm。重力由下面的前馈接管后，本值决定"抵消重力后还剩多少
@@ -190,6 +194,9 @@
  * 动摩擦未明显下降。0.85在实测速度(~20°/s)给约0.38~0.49Nm，略偏大，
  * 0.65试后用户反馈偏慢，回退到0.75(0.65与0.85之间折中)，重力前馈暂不动。 */
 #define GIMBAL_PITCH_SPEED_FF_NM 0.75f
+/* 速度型动摩擦前馈平滑拐点(30°/s)：在 20°/s 低速即补足约 0.44Nm 动摩擦，
+ * 解耦于 GIMBAL_PITCH_SPEED_LIMIT_RAD_S，避免提速放宽上限后稀释低速防粘滑补偿。 */
+#define GIMBAL_PITCH_SPEED_FF_KNEE_RAD_S (30.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_ANGLE_SPEED_LIMIT (500.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_OUTPUT_LIMIT 20000.0f
 /* DM-J4310 pitch, MIT torque-only transport. Match the motor's saved ranges.
@@ -228,8 +235,10 @@
  * scheduling/debugging pause as if it were an ordinary motor-control step. */
 #define GIMBAL_SPEED_PI_MAX_DT_S (0.001f * GIMBAL_CMD_TIMEOUT_MS)
 /* Direction memory survives zero reference. A new direction must exceed the
- * speed corresponding to the existing yaw angle deadband (0.1deg * 8/s).
- * Pitch keeps its load-support integral; yaw-only reset is not a gravity model. */
+ * speed corresponding to the existing yaw angle deadband.
+ * Pitch keeps its load-support integral on reversals (gravity/friction bias). */
+#define GIMBAL_YAW_RESET_I_ON_REVERSAL 0u
+#define GIMBAL_PITCH_RESET_I_ON_REVERSAL 0u
 #define GIMBAL_YAW_REVERSAL_REF_RAD_S (GIMBAL_YAW_ANGLE_KP * GIMBAL_YAW_ANGLE_DEADBAND_RAD)
 #define GIMBAL_PITCH_REVERSAL_REF_RAD_S (GIMBAL_PITCH_ANGLE_KP * GIMBAL_YAW_ANGLE_DEADBAND_RAD)
 /* RAM trace: 6.4 seconds at 20 Hz. Freeze 2 seconds after the last tracking
@@ -240,7 +249,7 @@
 #define RC_TIMEOUT_MS 100u
 #define VISION_TX_PERIOD_MS 5u
 #define VISION_RX_TIMEOUT_MS 100u
-#define VISION_TARGET_HOLD_MS 50u
+#define VISION_TARGET_HOLD_MS 80u
 #define VISION_STARTUP_GRACE_MS 1500u
 /* Inherited planning placeholder, not measured muzzle speed. */
 #define VISION_NOMINAL_SPEED_MPS 30.0f

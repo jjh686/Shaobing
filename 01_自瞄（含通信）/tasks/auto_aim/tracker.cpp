@@ -80,7 +80,7 @@ std::list<Target> Tracker::track(
   }
 
   else {
-    found = update_target(armors, t);
+    found = update_target(armors, t, dt);
   }
 
   state_machine(found);
@@ -170,7 +170,7 @@ std::tuple<omniperception::DetectionResult, std::list<Target>> Tracker::track(
   }
 
   else {
-    found = update_target(armors, t);
+    found = update_target(armors, t, dt);
   }
 
   pre_state_ = state_;
@@ -254,29 +254,31 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
                      armor.name == ArmorName::five);
 
   if (is_balance) {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1, 1}};
+    // 收紧速度/角速度与几何参数初始方差，避免初锁噪点把平移错估成大半径高速自转
+    Eigen::VectorXd P0_dig{{1, 25, 1, 25, 1, 16, 0.4, 25, 0.02, 0.02, 0.02}};
     target_ = Target(armor, t, 0.2, 2, P0_dig);
   }
 
   else if (armor.name == ArmorName::outpost) {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 81, 0.4, 100, 1e-4, 0, 0}};
+    Eigen::VectorXd P0_dig{{1, 25, 1, 25, 1, 25, 0.4, 25, 1e-4, 0, 0}};
     target_ = Target(armor, t, 0.2765, 3, P0_dig);
   }
 
   else if (armor.name == ArmorName::base) {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1e-4, 0, 0}};
+    Eigen::VectorXd P0_dig{{1, 25, 1, 25, 1, 25, 0.4, 25, 1e-4, 0, 0}};
     target_ = Target(armor, t, 0.3205, 3, P0_dig);
   }
 
   else {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1, 1}};
+    Eigen::VectorXd P0_dig{{1, 25, 1, 25, 1, 16, 0.4, 25, 0.02, 0.02, 0.02}};
     target_ = Target(armor, t, 0.2, 4, P0_dig);
   }
 
   return true;
 }
 
-bool Tracker::update_target(std::list<Armor> & armors, std::chrono::steady_clock::time_point t)
+bool Tracker::update_target(
+  std::list<Armor> & armors, std::chrono::steady_clock::time_point t, double dt)
 {
   target_.predict(t);
 
@@ -288,7 +290,10 @@ bool Tracker::update_target(std::list<Armor> & armors, std::chrono::steady_clock
     min_x = armor.center.x < min_x ? armor.center.x : min_x;
   }
 
-  if (found_count == 0) return false;
+  if (found_count == 0) {
+    target_.damp_velocities(dt);
+    return false;
+  }
 
   bool accepted = false;
   for (auto & armor : armors) {
@@ -301,6 +306,10 @@ bool Tracker::update_target(std::list<Armor> & armors, std::chrono::steady_clock
     solver_.solve(armor);
 
     accepted = target_.update(armor) || accepted;
+  }
+
+  if (!accepted) {
+    target_.damp_velocities(dt);
   }
 
   return accepted;

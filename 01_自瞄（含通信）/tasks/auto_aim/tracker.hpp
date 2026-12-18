@@ -50,7 +50,8 @@ private:
 
   bool set_target(std::list<Armor> & armors, std::chrono::steady_clock::time_point t);
 
-  bool update_target(std::list<Armor> & armors, std::chrono::steady_clock::time_point t);
+  bool update_target(
+    std::list<Armor> & armors, std::chrono::steady_clock::time_point t, double dt);
 };
 
 }  // namespace auto_aim

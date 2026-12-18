@@ -253,17 +253,23 @@ void RobotCMDTask(void)
                         (uint32_t)(now - rx.received_tick) <= VISION_RX_TIMEOUT_MS;
             if (GIMBAL_VISION_ENABLE && fresh && rx.mode != 0)
             {
-                /* 视觉帧间有界速度外推(上限 15ms): 消除两帧之间的零阶保持延迟 */
+                /* 视觉帧间有界速度外推(上限 15ms)：先对速度做物理上限钳位，防止视觉毛刺过推角度 */
                 float age_s = (float)(uint32_t)(now - rx.received_tick) * 0.001f;
                 if (age_s < 0.0f) age_s = 0.0f;
                 if (age_s > GIMBAL_VISION_EXTRAP_MAX_S) age_s = GIMBAL_VISION_EXTRAP_MAX_S;
-                float yv = isfinite(rx.yaw_vel) ? rx.yaw_vel : 0.0f;
-                float pv = isfinite(rx.pitch_vel) ? rx.pitch_vel : 0.0f;
+                float yv = isfinite(rx.yaw_vel)
+                    ? fminf(fmaxf(rx.yaw_vel, -GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S),
+                            GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S)
+                    : 0.0f;
+                float pv = isfinite(rx.pitch_vel)
+                    ? fminf(fmaxf(rx.pitch_vel, -GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S),
+                            GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S)
+                    : 0.0f;
                 source = 2;
                 command.yaw = GimbalWrapRad(rx.yaw + yv * age_s);
                 command.pitch = rx.pitch + pv * age_s;
-                command.yaw_vel_ff = rx.yaw_vel;
-                command.pitch_vel_ff = rx.pitch_vel;
+                command.yaw_vel_ff = yv;
+                command.pitch_vel_ff = pv;
                 command.gimbal_mode = GIMBAL_VISION_MODE;
                 last_vision_active_tick = now;
                 has_vision_hold = 1;
@@ -275,8 +281,8 @@ void RobotCMDTask(void)
                      previous_source == 2 &&
                      (uint32_t)(now - last_vision_active_tick) <= VISION_TARGET_HOLD_MS)
             {
-                /* 视觉单帧闪断(<50ms): 维持上次目标角与 VISION 模式, 速度前馈归零且停拨盘,
-                 * 避免立即切 GYRO 导致 Yaw 速度环积分清零并引发顿挫。 */
+                /* 视觉短时闪断(<=VISION_TARGET_HOLD_MS): 维持上次目标角与 VISION 模式，
+                 * 速度前馈归零由云台侧低通平滑收尾且停拨盘，避免立即切 GYRO 清零积分引发顿挫。 */
                 source = 2;
                 command.yaw_vel_ff = 0.0f;
                 command.pitch_vel_ff = 0.0f;

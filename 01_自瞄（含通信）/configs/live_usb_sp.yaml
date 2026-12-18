@@ -35,7 +35,7 @@ min_confidence: 0.8
 
 #####-----tracker参数-----#####
 min_detect_count: 3
-max_temp_lost_count: 25
+max_temp_lost_count: 18
 outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
@@ -92,12 +92,13 @@ usb_target_timeout_ms: 100
 #####-----planner-----#####
 fire_thresh: 0.04 # rad (~2.3°)，放行高速移动靶加减速，仅在小陀螺切板大跳变时停火
 
-max_yaw_acc: 50
-Q_yaw: [9e6, 0]
+# 柔化 MPC 加速度上限并加入速度权重 Q[1]，抑制切板/噪点产生的 ±180°/s 速度毛刺
+max_yaw_acc: 28
+Q_yaw: [2e6, 2e3]
 R_yaw: [1]
 
-max_pitch_acc: 100
-Q_pitch: [9e6,0]
+max_pitch_acc: 35
+Q_pitch: [2e6, 2e3]
 R_pitch: [1]
 
 #####-----buff_detector参数-----#####

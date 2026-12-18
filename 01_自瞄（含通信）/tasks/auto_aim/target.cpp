@@ -1,6 +1,7 @@
 #include "target.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <utility>
 
@@ -100,8 +101,8 @@ void Target::predict(double dt)
     v1 = 10;   // 前哨站加速度方差
     v2 = 0.1;  // 前哨站角加速度方差
   } else {
-    v1 = 100;  // 加速度方差
-    v2 = 400;  // 角加速度方差
+    v1 = 36;   // 合理收紧线加速度过程噪声(原 100)，抑制造噪同时保留快车变向响应
+    v2 = 100;  // 合理收紧角加速度过程噪声(原 400)，防止单帧 PnP 抖动被错估为剧烈自转
   }
   auto a = dt * dt * dt * dt / 4;
   auto b = dt * dt * dt / 2;
@@ -135,6 +136,16 @@ void Target::predict(double dt)
     this->ekf_.x[7] = this->ekf_.x[7] > 0 ? 2.51 : -2.51;
 
   ekf_.predict(F, Q, f);
+}
+
+void Target::damp_velocities(double dt, double tau_s)
+{
+  if (dt <= 0.0 || tau_s <= 0.0 || ekf_.x.size() < 8 || !ekf_.x.allFinite()) return;
+  const double decay = std::exp(-dt / tau_s);
+  ekf_.x[1] *= decay;  // vx
+  ekf_.x[3] *= decay;  // vy
+  ekf_.x[5] *= decay;  // vz
+  ekf_.x[7] *= decay;  // w
 }
 
 bool Target::update(const Armor & armor)
@@ -269,12 +280,13 @@ bool Target::diverged() const
   if (ekf_.x.size() != 11 || ekf_.P.rows() != 11 || ekf_.P.cols() != 11 ||
       !ekf_.x.allFinite() || !ekf_.P.allFinite())
     return true;
-  auto r_ok = ekf_.x[8] > 0.05 && ekf_.x[8] < 0.5;
-  auto l_ok = ekf_.x[8] + ekf_.x[9] > 0.05 && ekf_.x[8] + ekf_.x[9] < 0.5;
+  auto r_ok = ekf_.x[8] > 0.10 && ekf_.x[8] < 0.40;
+  auto l_ok = ekf_.x[8] + ekf_.x[9] > 0.10 && ekf_.x[8] + ekf_.x[9] < 0.40;
+  auto h_ok = std::abs(ekf_.x[10]) < 0.25;
 
-  if (r_ok && l_ok) return false;
+  if (r_ok && l_ok && h_ok) return false;
 
-  tools::logger()->debug("[Target] r={:.3f}, l={:.3f}", ekf_.x[8], ekf_.x[9]);
+  tools::logger()->debug("[Target] r={:.3f}, l={:.3f}, h={:.3f}", ekf_.x[8], ekf_.x[9], ekf_.x[10]);
   return true;
 }
 

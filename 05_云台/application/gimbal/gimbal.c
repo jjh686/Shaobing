@@ -23,6 +23,8 @@ static uint8_t pose_seen;
 static float previous_yaw, continuous_yaw;
 /* Angle and speed feedback use rad and rad/s in the two PID cascades. */
 static float yaw_feedback, pitch_feedback, yaw_speed, pitch_speed;
+/* 500Hz 应用任务发布目标速度前馈，1kHz 电机任务独占低通+斜坡滤波后的执行态。 */
+static float yaw_vision_vel_target_rad_s;
 static float yaw_vel_ff_rad_s;
 /* Published by the command task and sampled with pitch feedback under the
  * existing IRQ mask. PI state remains owned exclusively by the motor task. */
@@ -92,6 +94,28 @@ typedef struct {
 static GimbalSpeedAxis yaw_speed_axis, pitch_speed_axis;
 static float pitch_vel_ff_state;
 
+/* 视觉速度前馈整形：一阶低通滤除帧间噪点 + 加速度斜坡抑制切板单帧尖峰。 */
+static float GimbalFilterVisionVelFf(float current, float target, float dt_s,
+                                     float tau_s, float max_accel_rad_s2)
+{
+    if (!isfinite(dt_s) || dt_s <= 0.0f || dt_s > GIMBAL_SPEED_PI_MAX_DT_S) return current;
+    if (!isfinite(current)) current = 0.0f;
+    if (!isfinite(target)) target = 0.0f;
+    float alpha = (tau_s > 0.0f) ? (dt_s / (tau_s + dt_s)) : 1.0f;
+    float lpf_next = current + alpha * (target - current);
+    float max_step = max_accel_rad_s2 * dt_s;
+    float delta = lpf_next - current;
+    return current + fminf(fmaxf(delta, -max_step), max_step);
+}
+
+/* 速度型动摩擦前馈：平滑 tanh 曲线在低速(~20°/s)即补足动摩擦，与最大转速上限解耦。 */
+static float GimbalPitchSpeedFfNm(float ref_rad_s)
+{
+    if (!isfinite(ref_rad_s) || GIMBAL_PITCH_SPEED_FF_KNEE_RAD_S <= 0.0f) return 0.0f;
+    float ff = GIMBAL_PITCH_SPEED_FF_NM * tanhf(ref_rad_s / GIMBAL_PITCH_SPEED_FF_KNEE_RAD_S);
+    return fminf(fmaxf(ff, -GIMBAL_PITCH_SPEED_FF_NM), GIMBAL_PITCH_SPEED_FF_NM);
+}
+
 static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
                                float measure_rad_s, float ref_rad_s)
 {
@@ -111,14 +135,14 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
     float pitch_pose_rad = pitch_feedback;
     float pitch_imu_deg = pitch_pose_rad / GIMBAL_RAD_PER_DEG;
     PitchVisionReference vision = pitch_vision_reference;
+    float yaw_vel_target = yaw_vision_vel_target_rad_s;
     __set_PRIMASK(mask);
 #if GIMBAL_PITCH_MOTION_LIMIT_ENABLE
     if (axis == &pitch_speed_axis) {
         float pitch_err_rad = pitch_motor->motor_controller.angle_PID.Err;
         ref_rad_s = GimbalPitchSpeedReference(&pitch_assist, ref_rad_s,
             pitch_err_rad, pitch_imu_deg, dt_s);
-        /* 叠加视觉 Pitch 速度前馈：经加速度斜坡平滑 + 静止死区 + 上下软限位刹车包络约束，
-         * 避免帧间/掉帧阶跃激发 Pitch 抖动或误触发换向清积分，同时保留零稳态误差跟踪能力。 */
+        /* 叠加视觉 Pitch 速度前馈：一阶低通 + 加速度斜坡 + 静止死区 + 上下软限位刹车包络约束。 */
         if (vision.active && isfinite(ref_rad_s)) {
             float pff_target = 0.0f;
             if (isfinite(vision.velocity_rad_s) &&
@@ -127,9 +151,9 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
                 pff_target = fminf(fmaxf(pff_target, -GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S),
                                    GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S);
             }
-            float pff_step = GIMBAL_PITCH_ACCEL_RAD_S2 * dt_s;
-            float pff_delta = pff_target - pitch_vel_ff_state;
-            pitch_vel_ff_state += fminf(fmaxf(pff_delta, -pff_step), pff_step);
+            pitch_vel_ff_state = GimbalFilterVisionVelFf(
+                pitch_vel_ff_state, pff_target, dt_s,
+                GIMBAL_VISION_VEL_FF_LPF_TAU_S, GIMBAL_PITCH_VISION_VEL_FF_ACCEL_RAD_S2);
             float pos_dist = fmaxf(0.0f, (GIMBAL_PITCH_MAX_DEG - pitch_imu_deg) * GIMBAL_RAD_PER_DEG);
             float neg_dist = fmaxf(0.0f, (pitch_imu_deg - GIMBAL_PITCH_MIN_DEG) * GIMBAL_RAD_PER_DEG);
             float pos_edge_cap = fminf(GIMBAL_PITCH_SPEED_LIMIT_RAD_S,
@@ -160,10 +184,16 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
     }
 #endif
     if (axis == &yaw_speed_axis) {
-        float yff = yaw_vel_ff_rad_s;
-        if (isfinite(yff)) {
-            ref_rad_s = fminf(fmaxf(ref_rad_s + yff, -GIMBAL_ANGLE_SPEED_LIMIT),
+        if (vision.active && isfinite(ref_rad_s)) {
+            yaw_vel_ff_rad_s = GimbalFilterVisionVelFf(
+                yaw_vel_ff_rad_s, yaw_vel_target, dt_s,
+                GIMBAL_VISION_VEL_FF_LPF_TAU_S, GIMBAL_YAW_VISION_VEL_FF_ACCEL_RAD_S2);
+            yaw_vel_ff_rad_s = fminf(fmaxf(yaw_vel_ff_rad_s, -GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S),
+                                     GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S);
+            ref_rad_s = fminf(fmaxf(ref_rad_s + yaw_vel_ff_rad_s, -GIMBAL_ANGLE_SPEED_LIMIT),
                               GIMBAL_ANGLE_SPEED_LIMIT);
+        } else if (!vision.active) {
+            yaw_vel_ff_rad_s = 0.0f;
         }
     }
     float output = (pid->Kd == 0.0f && pid->DeadBand == 0.0f)
@@ -197,8 +227,7 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
      *             当前系数为0，已由上面的速度前馈取代。
      * 注意：pid->Output只含PI部分，不含这两项；trace里p_nm/i_nm同样不含。 */
     if (axis == &pitch_speed_axis && isfinite(output)) {
-        float ff_nm = GIMBAL_PITCH_SPEED_FF_NM * ref_rad_s / GIMBAL_PITCH_SPEED_LIMIT_RAD_S;
-        ff_nm = fminf(fmaxf(ff_nm, -GIMBAL_PITCH_SPEED_FF_NM), GIMBAL_PITCH_SPEED_FF_NM);
+        float ff_nm = GimbalPitchSpeedFfNm(ref_rad_s);
         float compensation = GimbalPitchCompensation(&pitch_assist,
             pitch_motor->motor_controller.angle_PID.Measure,
             pitch_motor->motor_controller.angle_PID.Err, measure_rad_s, dt_s);
@@ -246,6 +275,8 @@ static void GimbalSpeedReset(void *context, PIDInstance *pid,
     if (axis == &pitch_speed_axis) {
         GimbalPitchAssistReset(&pitch_assist, preserve_integral);
         pitch_vel_ff_state = 0.0f;
+    } else if (axis == &yaw_speed_axis) {
+        yaw_vel_ff_rad_s = 0.0f;
     }
     /* Driver has already cleared PID bookkeeping and refreshed DWT. Restore
      * only the explicitly retained load-support I; clear output stays zero. */
@@ -401,11 +432,13 @@ void GimbalInit(void)
     if (!GimbalPitchAssistInit(&pitch_assist, &assist_config)) pitch_motor->fault_latched=1;
     if (!GimbalConfigureSpeedPi(&yaw_motor->motor_controller, &yaw_speed_axis,
         &yaw_motor->measure.total_angle, &yaw_motor->startup_angle,
-        0, GIMBAL_YAW_REVERSAL_REF_RAD_S, GIMBAL_YAW_POSE_TO_ENCODER_SIGN,
+        GIMBAL_YAW_RESET_I_ON_REVERSAL, GIMBAL_YAW_REVERSAL_REF_RAD_S,
+        GIMBAL_YAW_POSE_TO_ENCODER_SIGN,
         GIMBAL_YAW_MIN_DEG, GIMBAL_YAW_MAX_DEG)) yaw_motor->fault_latched=1;
     if (!GimbalConfigureSpeedPi(&pitch_motor->motor_controller, &pitch_speed_axis,
         &pitch_motor->measure.total_angle, &pitch_motor->startup_angle,
-        1, GIMBAL_PITCH_REVERSAL_REF_RAD_S, GIMBAL_PITCH_POSE_TO_ENCODER_SIGN,
+        GIMBAL_PITCH_RESET_I_ON_REVERSAL, GIMBAL_PITCH_REVERSAL_REF_RAD_S,
+        GIMBAL_PITCH_POSE_TO_ENCODER_SIGN,
         GIMBAL_PITCH_MIN_DEG, GIMBAL_PITCH_MAX_DEG)) pitch_motor->fault_latched=1;
     DJIMotorBindSpeedController(yaw_motor, GimbalSpeedUpdate, GimbalSpeedReset, &yaw_speed_axis);
     DM4310PitchBindSpeedController(pitch_motor, GimbalSpeedUpdate, GimbalSpeedReset, &pitch_speed_axis);
@@ -470,10 +503,10 @@ void GimbalTask(void)
     if (enabled) {
         if (command.gimbal_mode == GIMBAL_VISION_MODE && isfinite(command.yaw_vel_ff)) {
             float yff = GIMBAL_YAW_VISION_VEL_FF_GAIN * command.yaw_vel_ff;
-            yaw_vel_ff_rad_s = fminf(fmaxf(yff, -GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S),
-                                     GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S);
+            yaw_vision_vel_target_rad_s = fminf(fmaxf(yff, -GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S),
+                                                GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S);
         } else {
-            yaw_vel_ff_rad_s = 0.0f;
+            yaw_vision_vel_target_rad_s = 0.0f;
         }
         DJIMotorSetRef(yaw_motor,yaw_ref);DM4310PitchSetRef(pitch_motor,pitch_ref);
 #if GIMBAL_TRACKING_SPEED_PI_ENABLE
@@ -490,7 +523,7 @@ void GimbalTask(void)
         }
 #endif
         DJIMotorEnable(yaw_motor);DM4310PitchEnable(pitch_motor);
-    } else {yaw_vel_ff_rad_s=0.0f;DJIMotorStop(yaw_motor);DM4310PitchStop(pitch_motor);}
+    } else {yaw_vision_vel_target_rad_s=0.0f;DJIMotorStop(yaw_motor);DM4310PitchStop(pitch_motor);}
 #if GIMBAL_TRACKING_SPEED_PI_ENABLE
     was_enabled = enabled != 0;
     previous_mode = command.gimbal_mode;
