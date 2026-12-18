@@ -4,7 +4,7 @@
  *   CH3(rocker_l1)  -> 云台 pitch (左竖直)
  *   CH4(rocker_l_)  -> 云台 yaw (左水平)
  *   CH5(knob_l)     -> 旋钮 LD (底盘调速, 底盘板处理)
- *   CH6(knob_r)     -> 旋钮 RD 发射油门 (最左 5% 死区停火, 往右旋开启摩擦轮分档转速 + 拨盘射频 0~9 发/秒)
+ *   CH6(knob_r)     -> 旋钮 RD 发射油门 (最左 5% 死区停火, 往右旋开启摩擦轮分档转速 + 拨盘射频 0~12 发/秒)
  *   CH7(channel[6]) -> 三段开关 SB: 下(2)=遥控 / 中(1)=视觉 / 上(0)=键鼠(无效)
  *   CH8(channel[7]) -> 三段开关 SC: 上(0)=急停(离上档直接动) / 中(1)=NO_FOLLOW / 下(2)=小陀螺
  */
@@ -26,8 +26,8 @@ static Gimbal_Ctrl_Cmd_s command;
 #if !GIMBAL_AUTO_AIM_ON_BOOT
 /* 0=零力, 1=摇杆遥控, 2=视觉自瞄, 3=视觉无目标保持 */
 static uint8_t previous_source;
-/* CH6(RD 旋钮) 射频上限: 满旋钮时的发射速率(发/秒) */
-#define ET08A_SHOOT_RATE_MAX         6.0f
+/* CH6(RD 旋钮) 射频上限: 满旋钮及视觉自动连发的发射速率(发/秒, 由原 6.0 提升至 2 倍) */
+#define ET08A_SHOOT_RATE_MAX         12.0f
 /* 离线容忍: 100 × 2ms = 200ms, 过滤偶发单帧 SBUS 丢包 */
 #define ET08A_RC_OFFLINE_TOL_FRAMES  100u
 /* SC 上档急停消抖帧数: 5 × 2ms = 10ms */
@@ -187,6 +187,7 @@ void RobotCMDTask(void)
     static uint8_t vision_fire_armed = 0;
     static uint8_t vision_fire_locked = 0;
     static uint8_t vision_fire_ok_cnt = 0;
+    static uint8_t vision_fire_miss_cnt = 0;
 
     if (!online || sc_up)
     {
@@ -195,6 +196,7 @@ void RobotCMDTask(void)
         vision_fire_armed = 0;
         vision_fire_locked = 0;
         vision_fire_ok_cnt = 0;
+        vision_fire_miss_cnt = 0;
         HoldCurrent(&state);
         shoot.shoot_mode = SHOOT_OFF;
         shoot.friction_mode = FRICTION_OFF;
@@ -209,6 +211,7 @@ void RobotCMDTask(void)
         vision_fire_armed = 0;
         vision_fire_locked = 0;
         vision_fire_ok_cnt = 0;
+        vision_fire_miss_cnt = 0;
         if (ready)
         {
             source = 1;
@@ -218,7 +221,7 @@ void RobotCMDTask(void)
         }
 
         /* CH6(RD 旋钮) 当发射总油门(对齐 basic_framework 实测):
-         * fire_ratio: 0(最左 5% 死区停火) ~ 1(最右满油门 6 发/秒 + 最高档摩擦轮) */
+         * fire_ratio: 0(最左 5% 死区停火) ~ 1(最右满油门 12 发/秒 + 最高档摩擦轮) */
         float fire_ratio = ReadRdKnobRatio(rc);
         if (fire_ratio < 0.05f)
             fire_ratio = 0.0f;
@@ -304,25 +307,31 @@ void RobotCMDTask(void)
         else if (vision_fire_armed && rd_ratio < VISION_FIRE_RD_ARM_OFF)
             vision_fire_armed = 0;
 
-        if (vision_fire_armed && vision_fire_req)
+        if (vision_fire_armed && source == 2)
         {
-            float yaw_err = fabsf(GimbalWrapRad(command.yaw - state.pose.yaw));
-            float pitch_err = fabsf(command.pitch - state.pose.pitch);
-            float target_vel = sqrtf(target_yv * target_yv + target_pv * target_pv);
-            int is_moving = (target_vel >= VISION_FIRE_MOVING_VEL_RAD_S);
-            float yaw_lim = vision_fire_locked
-                ? (is_moving ? VISION_FIRE_MOVING_YAW_OUT_RAD : VISION_FIRE_STATIC_YAW_OUT_RAD)
-                : (is_moving ? VISION_FIRE_MOVING_YAW_IN_RAD  : VISION_FIRE_STATIC_YAW_IN_RAD);
-            float pitch_lim = vision_fire_locked
-                ? (is_moving ? VISION_FIRE_MOVING_PITCH_OUT_RAD : VISION_FIRE_STATIC_PITCH_OUT_RAD)
-                : (is_moving ? VISION_FIRE_MOVING_PITCH_IN_RAD  : VISION_FIRE_STATIC_PITCH_IN_RAD);
-            int vel_synced =
-                (fabsf(state.pose.yaw_vel - target_yv) <= VISION_FIRE_VEL_SYNC_MAX_RAD_S) &&
-                (fabsf(state.pose.pitch_vel - target_pv) <= VISION_FIRE_VEL_SYNC_MAX_RAD_S);
-            int in_gate = isfinite(yaw_err) && isfinite(pitch_err) &&
+            int in_gate = 0;
+            if (vision_fire_req)
+            {
+                float yaw_err = fabsf(GimbalWrapRad(command.yaw - state.pose.yaw));
+                float pitch_err = fabsf(command.pitch - state.pose.pitch);
+                float target_vel = sqrtf(target_yv * target_yv + target_pv * target_pv);
+                int is_moving = (target_vel >= VISION_FIRE_MOVING_VEL_RAD_S);
+                float yaw_lim = vision_fire_locked
+                    ? (is_moving ? VISION_FIRE_MOVING_YAW_OUT_RAD : VISION_FIRE_STATIC_YAW_OUT_RAD)
+                    : (is_moving ? VISION_FIRE_MOVING_YAW_IN_RAD  : VISION_FIRE_STATIC_YAW_IN_RAD);
+                float pitch_lim = vision_fire_locked
+                    ? (is_moving ? VISION_FIRE_MOVING_PITCH_OUT_RAD : VISION_FIRE_STATIC_PITCH_OUT_RAD)
+                    : (is_moving ? VISION_FIRE_MOVING_PITCH_IN_RAD  : VISION_FIRE_STATIC_PITCH_IN_RAD);
+                int vel_synced =
+                    (fabsf(state.pose.yaw_vel - target_yv) <= VISION_FIRE_VEL_SYNC_MAX_RAD_S) &&
+                    (fabsf(state.pose.pitch_vel - target_pv) <= VISION_FIRE_VEL_SYNC_MAX_RAD_S);
+                in_gate = isfinite(yaw_err) && isfinite(pitch_err) &&
                           vel_synced && (yaw_err <= yaw_lim) && (pitch_err <= pitch_lim);
+            }
+
             if (in_gate)
             {
+                vision_fire_miss_cnt = 0;
                 if (!vision_fire_locked)
                 {
                     if (vision_fire_ok_cnt < VISION_FIRE_DEBOUNCE_FRAMES)
@@ -333,14 +342,26 @@ void RobotCMDTask(void)
             }
             else
             {
-                vision_fire_locked = 0;
                 vision_fire_ok_cnt = 0;
+                if (vision_fire_locked)
+                {
+                    if (vision_fire_miss_cnt < VISION_FIRE_HOLD_FRAMES)
+                    {
+                        vision_fire_miss_cnt++;
+                    }
+                    else
+                    {
+                        vision_fire_locked = 0;
+                        vision_fire_miss_cnt = 0;
+                    }
+                }
             }
         }
         else
         {
             vision_fire_locked = 0;
             vision_fire_ok_cnt = 0;
+            vision_fire_miss_cnt = 0;
         }
 
         shoot.shoot_mode = SHOOT_ON;
@@ -351,7 +372,7 @@ void RobotCMDTask(void)
             if (vision_fire_locked)
             {
                 shoot.load_mode  = LOAD_BURSTFIRE;
-                shoot.shoot_rate = ET08A_SHOOT_RATE_MAX; /* 6.0 发/秒 */
+                shoot.shoot_rate = ET08A_SHOOT_RATE_MAX; /* 12.0 发/秒 */
             }
             else
             {
@@ -374,6 +395,7 @@ void RobotCMDTask(void)
         vision_fire_armed = 0;
         vision_fire_locked = 0;
         vision_fire_ok_cnt = 0;
+        vision_fire_miss_cnt = 0;
         HoldCurrent(&state);
         shoot.shoot_mode = SHOOT_OFF;
         shoot.friction_mode = FRICTION_OFF;

@@ -247,16 +247,17 @@
 /* 视觉自动射击门控参数（RD 旋钮总保险 + 角速度同步锁 + 动静自适应准星圈 + 500Hz 消抖） */
 #define VISION_FIRE_RD_ARM_ON            0.05f   /* RD 旋钮武装开启阈值(过最左 5% 死区) */
 #define VISION_FIRE_RD_ARM_OFF           0.03f   /* RD 旋钮武装关闭滞回阈值 */
-#define VISION_FIRE_VEL_SYNC_MAX_RAD_S   (45.0f * GIMBAL_RAD_PER_DEG) /* 甩枪拦截：云台与目标角速度差上限 */
-#define VISION_FIRE_MOVING_VEL_RAD_S     (10.0f * GIMBAL_RAD_PER_DEG) /* 合成目标角速度 >= 10°/s 判定为移动靶 */
+#define VISION_FIRE_VEL_SYNC_MAX_RAD_S   (120.0f * GIMBAL_RAD_PER_DEG) /* 甩枪拦截：云台与目标角速度差上限 */
+#define VISION_FIRE_MOVING_VEL_RAD_S     (10.0f * GIMBAL_RAD_PER_DEG)  /* 合成目标角速度 >= 10°/s 判定为移动靶 */
 #define VISION_FIRE_STATIC_YAW_IN_RAD    (1.2f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_STATIC_PITCH_IN_RAD  (1.0f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_STATIC_YAW_OUT_RAD   (1.8f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_STATIC_PITCH_OUT_RAD (1.5f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_YAW_IN_RAD    (2.2f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_PITCH_IN_RAD  (1.5f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_YAW_OUT_RAD   (3.0f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_PITCH_OUT_RAD (2.0f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_DEBOUNCE_FRAMES      5u      /* 5 × 2ms = 10ms 连续满足后开拨盘 */
+#define VISION_FIRE_MOVING_YAW_IN_RAD    (4.0f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_PITCH_IN_RAD  (2.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_YAW_OUT_RAD   (5.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_PITCH_OUT_RAD (3.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_DEBOUNCE_FRAMES      2u      /* 2 × 2ms = 4ms 连续满足后开拨盘 */
+#define VISION_FIRE_HOLD_FRAMES          15u     /* 15 × 2ms = 30ms 已开火态抗单帧抖动/闪断宽限 */
 #endif
 /* [USB_SP 新增 01 结束] */
