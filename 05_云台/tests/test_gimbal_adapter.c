@@ -758,6 +758,12 @@ static void VisionVelFfFilteringClampsSpikes(void)
     }
     CHECK(yaw_vel_ff_rad_s <= GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S + 1e-6f);
     CHECK(fabsf(pitch_vel_ff_state) <= GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S + 1e-6f);
+    /* Pitch 已过冲(误差与视觉速度前馈反号且 > 0.5°)时，必须切断反向助推回落至 0。 */
+    pitch_stub.motor_controller.angle_PID.Err = 2.0f * GIMBAL_RAD_PER_DEG;
+    for (int i = 0; i < 200; ++i) {
+        CHECK(isfinite(Step(&pitch_stub, 0.0f, 0.0f)));
+    }
+    Near(pitch_vel_ff_state, 0.0f, 1e-3f);
     /* 退出视觉模式时速度前馈状态立即清零。 */
     incoming_command.gimbal_mode = GIMBAL_GYRO_MODE;
     GimbalTask();

@@ -95,7 +95,7 @@
  * 1500 实测失败(抖动更重)，证实瓶颈是高频自激而非刹车力不足；1000→900 实测
  * 抖动减轻，故本轮停在900。800 试过，与900差别不明显，回900以保持与上一版
  * 板内固件一致，便于单独验证重力前馈这一项。提速不要再靠抬Kp。 */
-#define GIMBAL_PITCH_SPEED_KP 650.0f
+#define GIMBAL_PITCH_SPEED_KP 800.0f
 /* Yaw 速度环积分：保持 Ki/Kp ≈ 0.67 rad/s 低相位滞后，同时缩短慢速静摩擦起步爬坡时间。 */
 #define GIMBAL_YAW_SPEED_KI 3200.0f
 /* Single-parameter follow-up: Ki=200 reduced oscillation but the user reports
@@ -114,9 +114,11 @@
 #define GIMBAL_YAW_VISION_VEL_FF_GAIN 0.95f
 #define GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S (160.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_YAW_VISION_VEL_FF_ACCEL_RAD_S2 (900.0f * GIMBAL_RAD_PER_DEG)
-#define GIMBAL_PITCH_VISION_VEL_FF_GAIN 0.75f
-#define GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S (90.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_VISION_VEL_FF_GAIN 0.35f
+#define GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S (60.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_PITCH_VISION_VEL_FF_ACCEL_RAD_S2 (600.0f * GIMBAL_RAD_PER_DEG)
+/* 过冲/折返保护：Pitch 误差超过 0.5° 且与视觉速度前馈反号时切断反向助推，抑制滞后速度引发点头。 */
+#define GIMBAL_PITCH_VISION_VEL_FF_REVERSE_CUTOFF_RAD (0.5f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_VISION_VEL_FF_LPF_TAU_S 0.012f
 #define GIMBAL_YAW_FRICTION_FF_COUNTS 0.0f
 #define GIMBAL_YAW_FRICTION_VEL_RAD_S 0.20f
@@ -133,10 +135,10 @@
 /* Pitch-only conservative oscillation test. Limits are reference planning
  * assumptions, not measured physical capability. Lower BRAKE means earlier
  * slowing, not less available braking torque. Kp remains 25. */
-#define GIMBAL_PITCH_SPEED_LIMIT_RAD_S (140.0f * GIMBAL_RAD_PER_DEG)
-/* 1400°/s² 加速与 900°/s² 刹车包络：解除大误差追击时的 67°/s 速度瓶颈，同时靠近上下软限位仍严格减速刹停。 */
-#define GIMBAL_PITCH_ACCEL_RAD_S2 (1400.0f * GIMBAL_RAD_PER_DEG)
-#define GIMBAL_PITCH_BRAKE_RAD_S2 (900.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_SPEED_LIMIT_RAD_S (120.0f * GIMBAL_RAD_PER_DEG)
+/* 1000°/s² 加速与 650°/s² 刹车包络：兼顾快速追击与到位临界阻尼刹停，消除过冲点头。 */
+#define GIMBAL_PITCH_ACCEL_RAD_S2 (1000.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_BRAKE_RAD_S2 (650.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_PITCH_MOTION_LIMIT_ENABLE 1
 /* Signed canonical-pitch Nm: A*cos(pitch-zero)+B*sin(pitch-zero)，θ用IMU俯仰角(rad)。
  * 本平台实测负载近似"与角度无关的常值"，不是随sinθ增大的重力矩，所以只填A、B=0。
@@ -193,10 +195,9 @@
  * 真实动摩擦=总力矩半差约0.5Nm，与润滑前0.43相当——润滑改善的是静摩擦/粘滑，
  * 动摩擦未明显下降。0.85在实测速度(~20°/s)给约0.38~0.49Nm，略偏大，
  * 0.65试后用户反馈偏慢，回退到0.75(0.65与0.85之间折中)，重力前馈暂不动。 */
-#define GIMBAL_PITCH_SPEED_FF_NM 0.75f
-/* 速度型动摩擦前馈平滑拐点(30°/s)：在 20°/s 低速即补足约 0.44Nm 动摩擦，
- * 解耦于 GIMBAL_PITCH_SPEED_LIMIT_RAD_S，避免提速放宽上限后稀释低速防粘滑补偿。 */
-#define GIMBAL_PITCH_SPEED_FF_KNEE_RAD_S (30.0f * GIMBAL_RAD_PER_DEG)
+/* 速度型动摩擦前馈：幅值 0.45Nm 贴合实测动摩擦，55°/s 平滑拐点避免零点增益过高诱发欠阻尼点头。 */
+#define GIMBAL_PITCH_SPEED_FF_NM 0.45f
+#define GIMBAL_PITCH_SPEED_FF_KNEE_RAD_S (55.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_ANGLE_SPEED_LIMIT (500.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_OUTPUT_LIMIT 20000.0f
 /* DM-J4310 pitch, MIT torque-only transport. Match the motor's saved ranges.

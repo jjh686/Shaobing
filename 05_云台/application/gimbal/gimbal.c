@@ -142,10 +142,13 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
         float pitch_err_rad = pitch_motor->motor_controller.angle_PID.Err;
         ref_rad_s = GimbalPitchSpeedReference(&pitch_assist, ref_rad_s,
             pitch_err_rad, pitch_imu_deg, dt_s);
-        /* 叠加视觉 Pitch 速度前馈：一阶低通 + 加速度斜坡 + 静止死区 + 上下软限位刹车包络约束。 */
+        /* 叠加视觉 Pitch 速度前馈：一阶低通 + 加速度斜坡 + 反向过冲关断 + 静止死区 + 软限位刹车包络。 */
         if (vision.active && isfinite(ref_rad_s)) {
             float pff_target = 0.0f;
-            if (isfinite(vision.velocity_rad_s) &&
+            int opposing_overshoot = isfinite(pitch_err_rad) &&
+                fabsf(pitch_err_rad) > GIMBAL_PITCH_VISION_VEL_FF_REVERSE_CUTOFF_RAD &&
+                (pitch_err_rad * vision.velocity_rad_s < 0.0f);
+            if (isfinite(vision.velocity_rad_s) && !opposing_overshoot &&
                 fabsf(vision.velocity_rad_s) > GIMBAL_PITCH_VISION_STILL_RAD_S) {
                 pff_target = GIMBAL_PITCH_VISION_VEL_FF_GAIN * vision.velocity_rad_s;
                 pff_target = fminf(fmaxf(pff_target, -GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S),
