@@ -28,8 +28,10 @@ static Gimbal_Ctrl_Cmd_s command;
 static uint8_t previous_source;
 /* CH6(RD 旋钮) 射频上限: 满旋钮时的发射速率(发/秒) */
 #define ET08A_SHOOT_RATE_MAX         6.0f
-/* 离线容忍: 40 × 5ms = 200ms, 过滤偶发单帧 SBUS 丢包 */
-#define ET08A_RC_OFFLINE_TOL_FRAMES  40u
+/* 离线容忍: 100 × 2ms = 200ms, 过滤偶发单帧 SBUS 丢包 */
+#define ET08A_RC_OFFLINE_TOL_FRAMES  100u
+/* SC 上档急停消抖帧数: 5 × 2ms = 10ms */
+#define ET08A_SC_UP_DEBOUNCE_FRAMES  5u
 
 /**
  * @brief RD 旋钮比例(0~1) → 摩擦轮转速档(承载在 bullet_speed 枚举上, 带 4% 滞回)
@@ -69,6 +71,15 @@ void RobotCMDInit(void)
 }
 
 #if !GIMBAL_AUTO_AIM_ON_BOOT
+static float ReadRdKnobRatio(const FS_RC_ctrl_t *rc)
+{
+    /* remote_control.c 存的是 raw-240, 还原到 raw-1024 域: 最左 +670, 最右 -671 */
+    float kr = (float)(rc->rc.knob_r + 240) - 1024.0f;
+    if (kr >  670.0f) kr =  670.0f;
+    if (kr < -671.0f) kr = -671.0f;
+    return (670.0f - kr) / 1341.0f;
+}
+
 static void HoldCurrent(const GimbalState *s)
 {
     command.yaw = s->yaw_continuous;
@@ -112,7 +123,7 @@ void RobotCMDTask(void)
 #else
     static FS_RC_ctrl_t rc_last;
     static uint16_t off_cnt = ET08A_RC_OFFLINE_TOL_FRAMES; /* 上电初值给满, 未收到首帧前保持急停 */
-    static uint8_t sc_up_cnt = 2;                          /* SC 上档 2 帧(10ms) 消抖 */
+    static uint8_t sc_up_cnt = ET08A_SC_UP_DEBOUNCE_FRAMES;/* SC 上档 10ms 消抖 */
     static uint32_t last_tick;
 
     FS_RC_ctrl_t rc_now = {0};
@@ -136,16 +147,16 @@ void RobotCMDTask(void)
     uint8_t sb = online ? (uint8_t)rc->channel[6] : (uint8_t)FS_RC_SW_UP; /* CH7: 下=遥控 中=视觉 上=键鼠 */
     uint8_t sc = online ? (uint8_t)rc->channel[7] : (uint8_t)FS_RC_SW_UP; /* CH8: 上=急停 中=普通 下=陀螺 */
 
-    /* SC 上档消抖: 连续 2 帧(10ms) 上档才判急停, 防止单帧误码引发抖动 */
+    /* SC 上档消抖: 连续 10ms 上档才判急停, 防止单帧误码引发抖动 */
     if (!online || sc == FS_RC_SW_UP)
     {
-        if (sc_up_cnt < 2) sc_up_cnt++;
+        if (sc_up_cnt < ET08A_SC_UP_DEBOUNCE_FRAMES) sc_up_cnt++;
     }
     else
     {
         sc_up_cnt = 0;
     }
-    int sc_up = (sc_up_cnt >= 2);
+    int sc_up = (sc_up_cnt >= ET08A_SC_UP_DEBOUNCE_FRAMES);
 
     GimbalState state;
     GimbalGetState(&state);
@@ -173,10 +184,17 @@ void RobotCMDTask(void)
     command.pitch_vel_ff = 0.0f;
     static uint32_t last_vision_active_tick = 0;
     static uint8_t has_vision_hold = 0;
+    static uint8_t vision_fire_armed = 0;
+    static uint8_t vision_fire_locked = 0;
+    static uint8_t vision_fire_ok_cnt = 0;
 
     if (!online || sc_up)
     {
         /* 急停或遥控离线: 云台零力 + 发射紧急停止 */
+        has_vision_hold = 0;
+        vision_fire_armed = 0;
+        vision_fire_locked = 0;
+        vision_fire_ok_cnt = 0;
         HoldCurrent(&state);
         shoot.shoot_mode = SHOOT_OFF;
         shoot.friction_mode = FRICTION_OFF;
@@ -187,6 +205,10 @@ void RobotCMDTask(void)
     else if (sb == FS_RC_SW_DOWN)
     {
         /* CH7(SB) 下档: 遥控模式 */
+        has_vision_hold = 0;
+        vision_fire_armed = 0;
+        vision_fire_locked = 0;
+        vision_fire_ok_cnt = 0;
         if (ready)
         {
             source = 1;
@@ -196,13 +218,8 @@ void RobotCMDTask(void)
         }
 
         /* CH6(RD 旋钮) 当发射总油门(对齐 basic_framework 实测):
-         * remote_control.c 存的是 raw-240, 还原到 raw-1024 域: 最左 +670, 最右 -671
-         * fire_ratio: 0(最左 5% 死区停火) ~ 1(最右满油门 9 发/秒 + 最高档摩擦轮) */
-        float kr = (float)(rc->rc.knob_r + 240) - 1024.0f;
-        if (kr >  670.0f) kr =  670.0f;
-        if (kr < -671.0f) kr = -671.0f;
-
-        float fire_ratio = (670.0f - kr) / 1341.0f;
+         * fire_ratio: 0(最左 5% 死区停火) ~ 1(最右满油门 6 发/秒 + 最高档摩擦轮) */
+        float fire_ratio = ReadRdKnobRatio(rc);
         if (fire_ratio < 0.05f)
             fire_ratio = 0.0f;
 
@@ -224,26 +241,38 @@ void RobotCMDTask(void)
     else if (sb == FS_RC_SW_MID)
     {
         /* CH7(SB) 中档: 视觉/导航模式 */
+        int vision_fire_req = 0;
+        float target_yv = 0.0f;
+        float target_pv = 0.0f;
         if (ready)
         {
             int fresh = have && RobotCommUsbIsConfigured() &&
                         (uint32_t)(now - rx.received_tick) <= VISION_RX_TIMEOUT_MS;
             if (GIMBAL_VISION_ENABLE && fresh && rx.mode != 0)
             {
+                /* 视觉帧间有界速度外推(上限 15ms): 消除两帧之间的零阶保持延迟 */
+                float age_s = (float)(uint32_t)(now - rx.received_tick) * 0.001f;
+                if (age_s < 0.0f) age_s = 0.0f;
+                if (age_s > GIMBAL_VISION_EXTRAP_MAX_S) age_s = GIMBAL_VISION_EXTRAP_MAX_S;
+                float yv = isfinite(rx.yaw_vel) ? rx.yaw_vel : 0.0f;
+                float pv = isfinite(rx.pitch_vel) ? rx.pitch_vel : 0.0f;
                 source = 2;
-                command.yaw = rx.yaw;
-                command.pitch = rx.pitch;
+                command.yaw = GimbalWrapRad(rx.yaw + yv * age_s);
+                command.pitch = rx.pitch + pv * age_s;
                 command.yaw_vel_ff = rx.yaw_vel;
                 command.pitch_vel_ff = rx.pitch_vel;
                 command.gimbal_mode = GIMBAL_VISION_MODE;
                 last_vision_active_tick = now;
                 has_vision_hold = 1;
+                target_yv = yv;
+                target_pv = pv;
+                vision_fire_req = (rx.mode == 2u && rx.fire_mode == AUTO_FIRE);
             }
             else if (GIMBAL_VISION_ENABLE && fresh && has_vision_hold &&
                      previous_source == 2 &&
                      (uint32_t)(now - last_vision_active_tick) <= VISION_TARGET_HOLD_MS)
             {
-                /* 视觉单帧闪断(<80ms): 维持上次目标角与 VISION 模式, 速度前馈归零,
+                /* 视觉单帧闪断(<50ms): 维持上次目标角与 VISION 模式, 速度前馈归零且停拨盘,
                  * 避免立即切 GYRO 导致 Yaw 速度环积分清零并引发顿挫。 */
                 source = 2;
                 command.yaw_vel_ff = 0.0f;
@@ -264,15 +293,87 @@ void RobotCMDTask(void)
         {
             has_vision_hold = 0;
         }
+
+        /* CH6(RD 旋钮) 视觉自动射击总保险(5%开 / 3%关滞回):
+         * 未拧开 = 纯视觉跟随不转摩擦轮; 拧开 = 40000 aps 满档预转 + 自适应门控自动连发 */
+        float rd_ratio = ReadRdKnobRatio(rc);
+        if (!ready)
+            vision_fire_armed = 0;
+        else if (!vision_fire_armed && rd_ratio >= VISION_FIRE_RD_ARM_ON)
+            vision_fire_armed = 1;
+        else if (vision_fire_armed && rd_ratio < VISION_FIRE_RD_ARM_OFF)
+            vision_fire_armed = 0;
+
+        if (vision_fire_armed && vision_fire_req)
+        {
+            float yaw_err = fabsf(GimbalWrapRad(command.yaw - state.pose.yaw));
+            float pitch_err = fabsf(command.pitch - state.pose.pitch);
+            float target_vel = sqrtf(target_yv * target_yv + target_pv * target_pv);
+            int is_moving = (target_vel >= VISION_FIRE_MOVING_VEL_RAD_S);
+            float yaw_lim = vision_fire_locked
+                ? (is_moving ? VISION_FIRE_MOVING_YAW_OUT_RAD : VISION_FIRE_STATIC_YAW_OUT_RAD)
+                : (is_moving ? VISION_FIRE_MOVING_YAW_IN_RAD  : VISION_FIRE_STATIC_YAW_IN_RAD);
+            float pitch_lim = vision_fire_locked
+                ? (is_moving ? VISION_FIRE_MOVING_PITCH_OUT_RAD : VISION_FIRE_STATIC_PITCH_OUT_RAD)
+                : (is_moving ? VISION_FIRE_MOVING_PITCH_IN_RAD  : VISION_FIRE_STATIC_PITCH_IN_RAD);
+            int vel_synced =
+                (fabsf(state.pose.yaw_vel - target_yv) <= VISION_FIRE_VEL_SYNC_MAX_RAD_S) &&
+                (fabsf(state.pose.pitch_vel - target_pv) <= VISION_FIRE_VEL_SYNC_MAX_RAD_S);
+            int in_gate = isfinite(yaw_err) && isfinite(pitch_err) &&
+                          vel_synced && (yaw_err <= yaw_lim) && (pitch_err <= pitch_lim);
+            if (in_gate)
+            {
+                if (!vision_fire_locked)
+                {
+                    if (vision_fire_ok_cnt < VISION_FIRE_DEBOUNCE_FRAMES)
+                        vision_fire_ok_cnt++;
+                    if (vision_fire_ok_cnt >= VISION_FIRE_DEBOUNCE_FRAMES)
+                        vision_fire_locked = 1;
+                }
+            }
+            else
+            {
+                vision_fire_locked = 0;
+                vision_fire_ok_cnt = 0;
+            }
+        }
+        else
+        {
+            vision_fire_locked = 0;
+            vision_fire_ok_cnt = 0;
+        }
+
         shoot.shoot_mode = SHOOT_ON;
-        shoot.friction_mode = FRICTION_OFF;
-        shoot.load_mode = LOAD_STOP;
-        shoot.bullet_speed = BULLET_SPEED_NONE;
-        shoot.shoot_rate = 0.0f;
+        if (vision_fire_armed)
+        {
+            shoot.friction_mode = FRICTION_ON;
+            shoot.bullet_speed  = SMALL_AMU_30; /* 40000 aps, 对齐手控最高档 */
+            if (vision_fire_locked)
+            {
+                shoot.load_mode  = LOAD_BURSTFIRE;
+                shoot.shoot_rate = ET08A_SHOOT_RATE_MAX; /* 6.0 发/秒 */
+            }
+            else
+            {
+                shoot.load_mode  = LOAD_STOP;
+                shoot.shoot_rate = 0.0f;
+            }
+        }
+        else
+        {
+            shoot.friction_mode = FRICTION_OFF;
+            shoot.load_mode     = LOAD_STOP;
+            shoot.bullet_speed  = BULLET_SPEED_NONE;
+            shoot.shoot_rate    = 0.0f;
+        }
     }
     else
     {
         /* CH7(SB) 上档: 键鼠模式(ET08A 无键鼠输入, 保持安全停止) */
+        has_vision_hold = 0;
+        vision_fire_armed = 0;
+        vision_fire_locked = 0;
+        vision_fire_ok_cnt = 0;
         HoldCurrent(&state);
         shoot.shoot_mode = SHOOT_OFF;
         shoot.friction_mode = FRICTION_OFF;

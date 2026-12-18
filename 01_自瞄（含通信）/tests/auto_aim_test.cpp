@@ -164,6 +164,7 @@ int main(int argc, char * argv[]) try
   std::unique_ptr<io::SpLink> usb;
   const auto rx_timeout = yaml["usb_rx_timeout_ms"].as<int>(100);
   const auto target_timeout = yaml["usb_target_timeout_ms"].as<int>(100);
+  const bool auto_fire_enabled = yaml["auto_fire"].as<bool>(false);
   if (usb_mode || usb_check) {
     tools::logger()->info("[USB SP] port={}, TX={}, waiting for valid 43-byte feedback",
       yaml["com_port"].as<std::string>(), usb_check ? "OFF (receive only)" : "ON after SP RX");
@@ -213,7 +214,8 @@ int main(int argc, char * argv[]) try
     }
     if (exiter.exit()) return 0;
     if (!usb->feedback()) throw std::runtime_error(feedback_failure(s)); // [USB_SP 修改]
-    tools::logger()->info("[USB SP] First valid feedback received. Commands use mode0/1 only; fire is disabled.");
+    tools::logger()->info("[USB SP] First valid feedback received. Commands use {}; auto_fire={}.",
+      auto_fire_enabled ? "mode0/1/2" : "mode0/1 only", auto_fire_enabled ? "ON" : "OFF");
   }
   // [USB_SP 新增 结束]
   if (tracking_color.empty()) tracking_color = yaml["enemy_color"].as<std::string>();
@@ -251,7 +253,8 @@ int main(int argc, char * argv[]) try
     // [USB_SP 修改 开始] 说明实际使用的弹速来源和发送状态。
     tools::logger()->info("MPC enabled (panel={}): USB={}, fallback/preview speed={:.1f} m/s.",
                           show_control_panel ? "ON" : "OFF",
-                          usb ? "SP mode0/1" : "OFF", preview_bullet_speed);
+                          usb ? (auto_fire_enabled ? "SP mode0/1/2" : "SP mode0/1") : "OFF",
+                          preview_bullet_speed);
     // [USB_SP 修改 结束]
   }
   std::unique_ptr<io::Camera> camera;
@@ -456,7 +459,10 @@ int main(int argc, char * argv[]) try
         io::VisionToGimbal tx{};
         if (ruling.send_auto_aim) {
           scan_active = false;
-          tx.mode = 1; tx.yaw = preview_plan.yaw; tx.yaw_vel = preview_plan.yaw_vel;
+          const bool fire_allowed =
+            auto_fire_enabled && tracker_state == "tracking" && preview_plan.fire;
+          tx.mode = fire_allowed ? 2 : 1;
+          tx.yaw = preview_plan.yaw; tx.yaw_vel = preview_plan.yaw_vel;
           tx.yaw_acc = preview_plan.yaw_acc; tx.pitch = preview_plan.pitch;
           tx.pitch_vel = preview_plan.pitch_vel; tx.pitch_acc = preview_plan.pitch_acc;
         } else if (ruling.send_scan) {
@@ -487,7 +493,8 @@ int main(int argc, char * argv[]) try
             cv::putText(control_panel, text, {24,row}, cv::FONT_HERSHEY_SIMPLEX, .55,
                         cv::Scalar(80,220,255), 1, cv::LINE_AA);
           };
-          line("USB SP LIVE - FIRE DISABLED",32);
+          line(auto_fire_enabled ? "USB SP LIVE - AUTO FIRE ENABLED (RD ARMED)"
+                                 : "USB SP LIVE - FIRE DISABLED", 32);
           line(fmt::format("RX {} | TX {} | TX mode {} | CRC errors {}",
             latest_usb_stats.rx_frames, latest_usb_stats.tx_frames, latest_usb_stats.last_tx_mode,
             latest_usb_stats.crc_errors),62);

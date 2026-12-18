@@ -33,8 +33,8 @@ static void OnCommand(const SP_Command *command, void *context)
     recv_data.pitch_acc = command->pitch_acc;
     recv_data.mode = command->mode;
     recv_data.target_state = command->mode ? TARGET_CONVERGING : NO_TARGET;
-    /* 保留当前仅控制云台的行为，mode2不转为发射请求。 */
-    recv_data.fire_mode = NO_FIRE;
+    /* mode=2 表示上位机请求开火，实际是否发射仍由 robot_cmd.c 的 RD 保险与瞄准门控决定。 */
+    recv_data.fire_mode = (command->mode == 2u) ? AUTO_FIRE : NO_FIRE;
     recv_data.received_tick = HAL_GetTick();
     ++recv_data.sequence;
     command_valid = 1;

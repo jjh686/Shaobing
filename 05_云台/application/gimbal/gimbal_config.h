@@ -70,19 +70,24 @@
 #define GIMBAL_PITCH_MIN_DEG (-30.5f)
 #define GIMBAL_PITCH_MAX_DEG 28.5f
 #define GIMBAL_VISION_MAX_ERROR_DEG 5.0f
+/* Pitch 视觉单周期追踪误差上限放宽到 15°（原复用 5° 导致刹车上限被锁死在 67°/s），
+ * 机械软限位仍严格保持在 [GIMBAL_PITCH_MIN_DEG, GIMBAL_PITCH_MAX_DEG] = [-30.5°, +28.5°]。 */
+#define GIMBAL_PITCH_VISION_MAX_ERROR_DEG 15.0f
 #define GIMBAL_YAW_VISION_MAX_ERROR_DEG 15.0f
 #define GIMBAL_YAW_REMOTE_MAX_ERROR_DEG 60.0f
+/* 视觉两帧之间按目标角速度线性外推的最大窗口（秒），防止断流过推。 */
+#define GIMBAL_VISION_EXTRAP_MAX_S 0.015f
 #define GIMBAL_RAD_PER_DEG 0.01745329251994329577f
 /* tracking_v1: explicit units; numerical gains remain the original baseline.
  * The reference robot uses different time/output conventions: do NOT copy its
  * PID numbers here. These gains have NOT been tuned for this mechanism. */
-#define GIMBAL_YAW_ANGLE_KP 10.0f
+#define GIMBAL_YAW_ANGLE_KP 14.0f
 #define GIMBAL_PITCH_ANGLE_KP 18.0f /* Tuned for spring-assisted pitch stability. */
 /* Yaw 外环死区 0.15°：过滤静止视觉 EKF 微抖，同时保持到位精度。 */
 #define GIMBAL_YAW_ANGLE_DEADBAND_RAD (0.15f * GIMBAL_RAD_PER_DEG)
-/* Yaw 强阻尼内环 + 稳健外环：实测转台惯量偏大(J/Kt≈340)，需高 SPEED_KP 压住
- * 2.3Hz 过冲振荡，再配合视觉 yaw_vel 速度前馈消除动态跟踪滞后。 */
-#define GIMBAL_YAW_SPEED_KP 3600.0f /* CAN command / (rad/s) */
+/* Yaw 强阻尼内环 + 稳健外环：实测转台惯量偏大(J/Kt≈340)，抬高 SPEED_KP 压住
+ * 过冲振荡并缩小高速速度环滞后，再配合视觉 yaw_vel 速度前馈消除动态跟踪滞后。 */
+#define GIMBAL_YAW_SPEED_KP 4800.0f /* CAN command / (rad/s) */
 /* Dedicated controller currently implements PI (speed Kd must remain 0).
  * 900*0.0005 = 0.45 Nm/(rad/s)。历史：500时起步要等积分爬约5秒；2500消除了
  * 该延迟，但实机运动时出现高频抖动——速度反馈pitch_speed取IMU陀螺原始角速度，
@@ -100,13 +105,15 @@
 #define GIMBAL_PITCH_SPEED_KI 1000.0f
 /* limit on I output, NOT error sum. 提高到 12000 覆盖高速小陀螺稳态反电动势 + 滑环阻力。 */
 #define GIMBAL_YAW_SPEED_I_LIMIT 12000.0f
-/* GM6020 反电动势前馈 (CAN counts / (deg/s)): 理论 Ke 约 15.6, 取保守值 10.0
- * 保证严格无源稳定，零滞后抵消高速小陀螺约 65% 反电动势。 */
-#define GIMBAL_YAW_BEMF_FF_PER_APS 10.0f
-#define GIMBAL_YAW_BEMF_FF_MAX 8000.0f
-/* 视觉 Yaw 速度前馈(rad/s)；关闭零点摩擦冲击前馈(实测会引入无阻尼刚度并诱发 2.3Hz 自激)。 */
-#define GIMBAL_YAW_VISION_VEL_FF_GAIN 0.75f
-#define GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S (180.0f * GIMBAL_RAD_PER_DEG)
+/* GM6020 反电动势前馈 (CAN counts / (deg/s)): 理论 Ke 约 15.6, 取保守值 13.0
+ * 保证严格无源稳定，零滞后抵消高速追踪约 83% 反电动势。 */
+#define GIMBAL_YAW_BEMF_FF_PER_APS 13.0f
+#define GIMBAL_YAW_BEMF_FF_MAX 10000.0f
+/* 视觉 Yaw/Pitch 速度前馈(rad/s)；关闭零点摩擦冲击前馈(实测会引入无阻尼刚度并诱发 2.3Hz 自激)。 */
+#define GIMBAL_YAW_VISION_VEL_FF_GAIN 0.95f
+#define GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S (300.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_VISION_VEL_FF_GAIN 0.75f
+#define GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S (120.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_YAW_FRICTION_FF_COUNTS 0.0f
 #define GIMBAL_YAW_FRICTION_VEL_RAD_S 0.20f
 /* 1200*0.0005 = 0.60 Nm。重力由下面的前馈接管后，本值决定"抵消重力后还剩多少
@@ -122,12 +129,10 @@
 /* Pitch-only conservative oscillation test. Limits are reference planning
  * assumptions, not measured physical capability. Lower BRAKE means earlier
  * slowing, not less available braking torque. Kp remains 25. */
-#define GIMBAL_PITCH_SPEED_LIMIT_RAD_S (90.0f * GIMBAL_RAD_PER_DEG)
-/* 720°/s²只缩短参考速度从0爬到上限的时间(到34.6°/s约48ms)，使速度误差更早
- * 建立、P项更早出力，即改善"反应"而不提高巡航速度。参考仍被制动上限
- * Bound()截断，MAX_SPEED/BRAKE未改，终端sqrt(2*a*d)曲线与落点精度不变。 */
-#define GIMBAL_PITCH_ACCEL_RAD_S2 (900.0f * GIMBAL_RAD_PER_DEG)
-#define GIMBAL_PITCH_BRAKE_RAD_S2 (450.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_SPEED_LIMIT_RAD_S (140.0f * GIMBAL_RAD_PER_DEG)
+/* 1400°/s² 加速与 900°/s² 刹车包络：解除大误差追击时的 67°/s 速度瓶颈，同时靠近上下软限位仍严格减速刹停。 */
+#define GIMBAL_PITCH_ACCEL_RAD_S2 (1400.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_PITCH_BRAKE_RAD_S2 (900.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_PITCH_MOTION_LIMIT_ENABLE 1
 /* Signed canonical-pitch Nm: A*cos(pitch-zero)+B*sin(pitch-zero)，θ用IMU俯仰角(rad)。
  * 本平台实测负载近似"与角度无关的常值"，不是随sinθ增大的重力矩，所以只填A、B=0。
@@ -184,7 +189,7 @@
  * 真实动摩擦=总力矩半差约0.5Nm，与润滑前0.43相当——润滑改善的是静摩擦/粘滑，
  * 动摩擦未明显下降。0.85在实测速度(~20°/s)给约0.38~0.49Nm，略偏大，
  * 0.65试后用户反馈偏慢，回退到0.75(0.65与0.85之间折中)，重力前馈暂不动。 */
-#define GIMBAL_PITCH_SPEED_FF_NM 0.50f
+#define GIMBAL_PITCH_SPEED_FF_NM 0.75f
 #define GIMBAL_ANGLE_SPEED_LIMIT (500.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_OUTPUT_LIMIT 20000.0f
 /* DM-J4310 pitch, MIT torque-only transport. Match the motor's saved ranges.
@@ -239,5 +244,19 @@
 #define VISION_STARTUP_GRACE_MS 1500u
 /* Inherited planning placeholder, not measured muzzle speed. */
 #define VISION_NOMINAL_SPEED_MPS 30.0f
+/* 视觉自动射击门控参数（RD 旋钮总保险 + 角速度同步锁 + 动静自适应准星圈 + 500Hz 消抖） */
+#define VISION_FIRE_RD_ARM_ON            0.05f   /* RD 旋钮武装开启阈值(过最左 5% 死区) */
+#define VISION_FIRE_RD_ARM_OFF           0.03f   /* RD 旋钮武装关闭滞回阈值 */
+#define VISION_FIRE_VEL_SYNC_MAX_RAD_S   (45.0f * GIMBAL_RAD_PER_DEG) /* 甩枪拦截：云台与目标角速度差上限 */
+#define VISION_FIRE_MOVING_VEL_RAD_S     (10.0f * GIMBAL_RAD_PER_DEG) /* 合成目标角速度 >= 10°/s 判定为移动靶 */
+#define VISION_FIRE_STATIC_YAW_IN_RAD    (1.2f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_STATIC_PITCH_IN_RAD  (1.0f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_STATIC_YAW_OUT_RAD   (1.8f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_STATIC_PITCH_OUT_RAD (1.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_YAW_IN_RAD    (2.2f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_PITCH_IN_RAD  (1.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_YAW_OUT_RAD   (3.0f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_PITCH_OUT_RAD (2.0f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_DEBOUNCE_FRAMES      5u      /* 5 × 2ms = 10ms 连续满足后开拨盘 */
 #endif
 /* [USB_SP 新增 01 结束] */

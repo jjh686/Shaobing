@@ -1,4 +1,4 @@
-# [USB_SP 新增配置] 实时USB联动：C板原始四元数 + MPC mode0/1；不开火。
+# [USB_SP 新增配置] 实时USB联动：C板原始四元数 + MPC mode0/1/2（是否开火由 auto_fire 与 C板 RD 旋钮共同门控）。
 # enemy_color: "red"
 enemy_color: "red"
 
@@ -51,7 +51,7 @@ low_speed_delay_time: 0.030 # s (纯平移高速目标全链路响应延迟补�
 first_tolerance: 3 # 近距离射击容差，degree
 second_tolerance: 2 # 远距离射击容差，degree
 judge_distance: 2 #距离判断阈值
-auto_fire: false # 是否由自瞄控制射击
+auto_fire: true # 是否由自瞄控制射击（需同时拧开遥控 RD 旋钮才会真开火）
 
 camera_name: "hikrobot"
 # [高速追踪曝光与亮度优化] 曝光设为 5.5ms（兼顾防拖影、高亮度与 100+ FPS 满速推理）；
@@ -90,7 +90,7 @@ usb_target_timeout_ms: 100
 # 当前固件弹速30为占位；Planner支持10..25，超范围明确使用22m/s联调假设。
 
 #####-----planner-----#####
-fire_thresh: 0.003
+fire_thresh: 0.015 # rad (~0.86°)，放行正常移动靶加减速，仅在小陀螺切板大跳变时停火
 
 max_yaw_acc: 50
 Q_yaw: [9e6, 0]

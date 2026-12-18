@@ -39,7 +39,11 @@ std::vector<io::VisionToGimbal> collect(int fd,int duration_ms,int mode=-1) {
   return out;
 }
 bool has_control(const std::vector<io::VisionToGimbal> & frames) {
-  for(const auto & f:frames) { require(f.mode!=2,"fire must never be sent");if(f.mode==1)return true; }
+  for(const auto & f:frames) { require(f.mode<=2,"invalid tx mode");if(f.mode==1||f.mode==2)return true; }
+  return false;
+}
+bool has_fire(const std::vector<io::VisionToGimbal> & frames) {
+  for(const auto & f:frames) if(f.mode==2)return true;
   return false;
 }
 int main() try {
@@ -73,7 +77,7 @@ int main() try {
     io::VisionToGimbal c{};c.mode=2;c.yaw=.25;c.pitch=-.10;
     c.yaw_vel=.2;c.yaw_acc=.3;c.pitch_vel=.4;c.pitch_acc=.5;
     link.submit(c,io::SpClock::now(),feedback->epoch);
-    auto commands=collect(master,35,1);require(has_control(commands),"mode1 target send");
+    auto commands=collect(master,35,1);require(has_control(commands)&&has_fire(commands),"mode2 target/fire send");
     for(const auto & f:commands) if(f.mode) require(
       f.yaw==c.yaw&&f.pitch==c.pitch&&f.yaw_vel==c.yaw_vel&&f.yaw_acc==c.yaw_acc&&
       f.pitch_vel==c.pitch_vel&&f.pitch_acc==c.pitch_acc,"29-byte field order");
@@ -113,7 +117,7 @@ int main() try {
   require(collect(master,20).empty(),"receive-only exit sends nothing");
   ::close(master);::close(slave);
   std::filesystem::remove(alias);
-  std::cout<<"PASS: CRC, 44 splits, junk/NaN, field order, no fire, RX/target timeout, remote takeover, reconnect, pose lookup, exit, receive-only\n";
+  std::cout<<"PASS: CRC, 44 splits, junk/NaN, field order, mode2 fire, RX/target timeout, remote takeover, reconnect, pose lookup, exit, receive-only\n";
   return 0;
 } catch(const std::exception & e) {std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
 // [USB_SP 新增 结束]

@@ -25,7 +25,7 @@ static float hibernate_time = 0, dead_time = 0;
 #define LOADER_STALL_SPEED      2200.0f     /* aps, 低于此且高出力视为堵转 */
 #define LOADER_STALL_OUT        5000.0f     /* 电流指令, 高于此视为硬顶(匹配 6A 限流) */
 #define LOADER_STALL_MS         160.0f      /* 漏桶累计多久判定卡弹 */
-#define LOADER_STALL_DECAY_MS   15.0f       /* 正常转动时每 5ms 周期漏桶衰减值 */
+#define LOADER_STALL_DECAY_RATE 3.0f        /* 正常转动时漏桶衰减倍率(按 dt_ms 缩放, 原 5ms 周期减 15ms = 3x) */
 #define LOADER_REV_STALL_SPEED  1000.0f     /* 反转过程中低于此且高出力视为反卡 */
 #define LOADER_REV_STALL_MS     120.0f      /* 反转反卡超此时间提前结束反转 */
 #define LOADER_GRACE_MS         100.0f      /* 反转切回正转的换向宽限期(防倒转过零误判) */
@@ -242,9 +242,9 @@ static uint8_t LoaderJamHandler(void)
 
     static float last_now = 0.0f;
     const float now = DWT_GetTimeline_ms();
-    float dt_ms = (last_now > 0.0f) ? (now - last_now) : 5.0f;
-    if (dt_ms < 1.0f || dt_ms > 20.0f)
-        dt_ms = 5.0f;
+    float dt_ms = (last_now > 0.0f) ? (now - last_now) : 2.0f;
+    if (dt_ms <= 0.0f || dt_ms > 20.0f)
+        dt_ms = 2.0f;
     last_now = now;
 
     /* ========== 冷却中: 期满自动恢复 ========== */
@@ -315,7 +315,7 @@ static uint8_t LoaderJamHandler(void)
     {
         if (loader_stall_ms > 0.0f)
         {
-            loader_stall_ms -= LOADER_STALL_DECAY_MS;
+            loader_stall_ms -= LOADER_STALL_DECAY_RATE * dt_ms;
             if (loader_stall_ms < 0.0f)
                 loader_stall_ms = 0.0f;
         }
@@ -420,11 +420,11 @@ void ShootTask()
 {
     static float   fric_ref_ramp = 0.0f;
     static float   last_shoot_now = 0.0f;
-    const float    FRIC_RAMP_STEP = 150.0f; /* 5ms 每周期步进 150 aps (= 30000 aps/s, 20000档 0.67s 起满) */
+    const float    FRIC_RAMP_RATE_APS_MS = 30.0f; /* 30000 aps/s (= 30 aps/ms, 20000档 0.67s / 40000档 1.33s 起满, 与任务周期无关) */
     const float    now = DWT_GetTimeline_ms();
-    float          dt_ms = (last_shoot_now > 0.0f) ? (now - last_shoot_now) : 5.0f;
-    if (dt_ms < 1.0f || dt_ms > 20.0f)
-        dt_ms = 5.0f;
+    float          dt_ms = (last_shoot_now > 0.0f) ? (now - last_shoot_now) : 2.0f;
+    if (dt_ms <= 0.0f || dt_ms > 20.0f)
+        dt_ms = 2.0f;
     last_shoot_now = now;
 
     SubGetMessage(shoot_sub, &shoot_cmd_recv);
@@ -608,15 +608,16 @@ void ShootTask()
         }
     }
 
+    const float fric_ramp_step = FRIC_RAMP_RATE_APS_MS * dt_ms;
     if (fric_ref_ramp < fric_target)
     {
-        fric_ref_ramp += FRIC_RAMP_STEP;
+        fric_ref_ramp += fric_ramp_step;
         if (fric_ref_ramp > fric_target)
             fric_ref_ramp = fric_target;
     }
     else if (fric_ref_ramp > fric_target)
     {
-        fric_ref_ramp -= FRIC_RAMP_STEP;
+        fric_ref_ramp -= fric_ramp_step;
         if (fric_ref_ramp < fric_target)
             fric_ref_ramp = fric_target;
     }

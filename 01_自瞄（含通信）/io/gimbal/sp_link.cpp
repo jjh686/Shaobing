@@ -124,9 +124,8 @@ void SpLink::clear_command() {
 void SpLink::submit(VisionToGimbal c, SpClock::time_point t, uint64_t epoch) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    // 本次只做云台联动。即使Planner要求开火，也只发mode1。
+    // 允许发送 mode=0(无控)/1(仅跟随)/2(跟随并请求开火)；非法帧直接置零。
     if (!valid_command(c)) c = {};
-    if (c.mode) c.mode = 1;
     command_ = c; image_time_ = t; command_epoch_ = epoch;
     tx_pending_ = true;
   }

@@ -129,15 +129,15 @@ __attribute__((noreturn)) void StartROBOTTASK(void const *argument)
     static float robot_dt;
     static float robot_start;
     LOGINFO("[freeRTOS] ROBOT core Task Start");
-    // 200Hz-500Hz,若有额外的控制任务如平衡步兵可能需要提升至1kHz
+    // 500Hz (2ms): 缩短视觉指令响应周期并配合帧间速度外推
     for (;;)
     {
         robot_start = DWT_GetTimeline_ms();
         RobotTask();
         robot_dt = DWT_GetTimeline_ms() - robot_start;
-        if (robot_dt > 5)
+        if (robot_dt > 2)
             LOGERROR("[freeRTOS] ROBOT core Task is being DELAY! dt = [%f]", &robot_dt);
-        osDelay(5);
+        osDelay(2);
     }
 }
 

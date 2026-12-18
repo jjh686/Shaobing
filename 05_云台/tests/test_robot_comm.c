@@ -155,7 +155,7 @@ static void InitializationAndFragmentedCommand(void)
     CHECK(!ReadCommand(&out));
     Inject((const uint8_t *)&command + 7, sizeof(command) - 7);
     CHECK(ReadCommand(&out) && LinkOnline());
-    CHECK(out.mode == 2 && out.fire_mode == NO_FIRE);
+    CHECK(out.mode == 2 && out.fire_mode == AUTO_FIRE);
     CHECK(out.sequence == 1 && out.session == 0 && out.received_tick == now);
     CHECK(out.target_state == TARGET_CONVERGING);
     Near(out.yaw, command.yaw); Near(out.yaw_vel, command.yaw_vel);

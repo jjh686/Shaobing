@@ -90,6 +90,7 @@ typedef struct {
     uint32_t envelope_block_count;
 } GimbalSpeedAxis;
 static GimbalSpeedAxis yaw_speed_axis, pitch_speed_axis;
+static float pitch_vel_ff_state;
 
 static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
                                float measure_rad_s, float ref_rad_s)
@@ -116,6 +117,30 @@ static float GimbalSpeedUpdate(void *context, PIDInstance *pid,
         float pitch_err_rad = pitch_motor->motor_controller.angle_PID.Err;
         ref_rad_s = GimbalPitchSpeedReference(&pitch_assist, ref_rad_s,
             pitch_err_rad, pitch_imu_deg, dt_s);
+        /* 叠加视觉 Pitch 速度前馈：经加速度斜坡平滑 + 静止死区 + 上下软限位刹车包络约束，
+         * 避免帧间/掉帧阶跃激发 Pitch 抖动或误触发换向清积分，同时保留零稳态误差跟踪能力。 */
+        if (vision.active && isfinite(ref_rad_s)) {
+            float pff_target = 0.0f;
+            if (isfinite(vision.velocity_rad_s) &&
+                fabsf(vision.velocity_rad_s) > GIMBAL_PITCH_VISION_STILL_RAD_S) {
+                pff_target = GIMBAL_PITCH_VISION_VEL_FF_GAIN * vision.velocity_rad_s;
+                pff_target = fminf(fmaxf(pff_target, -GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S),
+                                   GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S);
+            }
+            float pff_step = GIMBAL_PITCH_ACCEL_RAD_S2 * dt_s;
+            float pff_delta = pff_target - pitch_vel_ff_state;
+            pitch_vel_ff_state += fminf(fmaxf(pff_delta, -pff_step), pff_step);
+            float pos_dist = fmaxf(0.0f, (GIMBAL_PITCH_MAX_DEG - pitch_imu_deg) * GIMBAL_RAD_PER_DEG);
+            float neg_dist = fmaxf(0.0f, (pitch_imu_deg - GIMBAL_PITCH_MIN_DEG) * GIMBAL_RAD_PER_DEG);
+            float pos_edge_cap = fminf(GIMBAL_PITCH_SPEED_LIMIT_RAD_S,
+                                       sqrtf(2.0f * GIMBAL_PITCH_BRAKE_RAD_S2 * pos_dist));
+            float neg_edge_cap = fminf(GIMBAL_PITCH_SPEED_LIMIT_RAD_S,
+                                       sqrtf(2.0f * GIMBAL_PITCH_BRAKE_RAD_S2 * neg_dist));
+            pitch_vel_ff_state = fminf(fmaxf(pitch_vel_ff_state, -neg_edge_cap), pos_edge_cap);
+            ref_rad_s = fminf(fmaxf(ref_rad_s + pitch_vel_ff_state, -neg_edge_cap), pos_edge_cap);
+        } else if (!vision.active) {
+            pitch_vel_ff_state = 0.0f;
+        }
         /* Manual/HOLD retain the commissioned small-error freeze. In vision,
          * a slow motor alone does not mean it has reached a moving target:
          * retain integration until the ORIGINAL target is inside the existing
@@ -218,7 +243,10 @@ static void GimbalSpeedReset(void *context, PIDInstance *pid,
     GimbalSpeedAxis *axis = context;
     GimbalSpeedPi *pi = &axis->pi;
     GimbalSpeedPiReset(pi, preserve_integral);
-    if (axis == &pitch_speed_axis) GimbalPitchAssistReset(&pitch_assist, preserve_integral);
+    if (axis == &pitch_speed_axis) {
+        GimbalPitchAssistReset(&pitch_assist, preserve_integral);
+        pitch_vel_ff_state = 0.0f;
+    }
     /* Driver has already cleared PID bookkeeping and refreshed DWT. Restore
      * only the explicitly retained load-support I; clear output stays zero. */
     pid->Iout = pi->state.i;
@@ -423,10 +451,13 @@ void GimbalTask(void)
             : GIMBAL_YAW_REMOTE_MAX_ERROR_DEG)*GIMBAL_RAD_PER_DEG;
         yaw_err=fminf(fmaxf(yaw_err,-max_yaw_err),max_yaw_err);
         float pitch_imu_deg=s.pose.pitch/GIMBAL_RAD_PER_DEG;
+        const float max_pitch_err_deg = (command.gimbal_mode == GIMBAL_VISION_MODE)
+            ? GIMBAL_PITCH_VISION_MAX_ERROR_DEG
+            : GIMBAL_VISION_MAX_ERROR_DEG;
         enabled=isfinite(yaw_err) &&
             GimbalEncoderTarget(command.pitch,s.pose.pitch,pitch_imu_deg,
             1.0f,GIMBAL_PITCH_MIN_DEG,GIMBAL_PITCH_MAX_DEG,
-            GIMBAL_VISION_MAX_ERROR_DEG,&pitch_limited);
+            max_pitch_err_deg,&pitch_limited);
         yaw_ref=s.yaw_continuous+yaw_err;
         pitch_ref=pitch_limited*GIMBAL_RAD_PER_DEG;
 /* [USB_SP 修改 07 结束] */
