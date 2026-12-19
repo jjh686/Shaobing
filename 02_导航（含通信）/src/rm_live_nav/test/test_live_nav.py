@@ -13,7 +13,7 @@ from geometry_msgs.msg import Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState, PointCloud2, LaserScan
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
 from rm_live_nav.geometry import (JointHistory, base_from_imu, frontier_goal,
     outside_footprint, quaternion_matrix, rpy_matrix, validate_mounting, wrap_angle)
@@ -437,6 +437,63 @@ class GateTests(unittest.TestCase):
         self.gate.gimbal_valid(Bool(data=False))
         self.gate.tick()
         self.assertFalse(self.gate.armed)
+
+    def test_decision_chassis_mode_spin_respects_interlocks_and_timeout(self):
+        self.gate.destroy_node()
+        self.gate = MotionGate(parameter_overrides=[
+            Parameter('goal_owner', value='decision'),
+            Parameter('max_angular_speed', value=0.40),
+            Parameter('spin_angular_speed', value=0.30)])
+        self.populate()
+        topics = {sub.topic_name for sub in self.gate.subscriptions}
+        self.assertIn('/decision2027/chassis_mode_request', topics)
+        outputs = []
+        self.gate.output = SimpleNamespace(publish=outputs.append)
+
+        # Disarmed: spin request must still output zero.
+        self.gate.on_chassis_mode(String(data='spin'))
+        self.gate.tick()
+        self.assertEqual(outputs[-1].twist.angular.z, 0.)
+
+        # Armed + idle (e.g. Hold): stationary spin is allowed.
+        self.arm()
+        self.gate.on_chassis_mode(String(data='spin'))
+        self.gate.tick()
+        self.assertEqual(outputs[-1].twist.linear.x, 0.)
+        self.assertAlmostEqual(outputs[-1].twist.angular.z, 0.30)
+
+        # Armed + active + Nav2 cmd: linear velocity kept, angular overridden to spin.
+        command = Twist()
+        command.linear.x, command.angular.z = 0.05, -0.10
+        self.gate.active(Bool(data=True))
+        self.gate.cmd(command)
+        self.gate.tick()
+        self.assertAlmostEqual(outputs[-1].twist.linear.x, 0.05)
+        self.assertAlmostEqual(outputs[-1].twist.angular.z, 0.30)
+
+        # Normal mode restores Nav2 angular velocity.
+        self.gate.on_chassis_mode(String(data='normal'))
+        self.gate.cmd(command)
+        self.gate.tick()
+        self.assertAlmostEqual(outputs[-1].twist.angular.z, -0.10)
+
+        # Stale spin mode stops stationary spin.
+        self.gate.active(Bool(data=False))
+        self.gate.command = None
+        self.gate.on_chassis_mode(String(data='spin'))
+        self.gate.chassis_mode = ('spin', time.monotonic() - 1.0, self.gate.chassis_mode[2])
+        self.gate.tick()
+        self.assertEqual(outputs[-1].twist.angular.z, 0.)
+
+        # Chassis fault immediately latches off and stops spin.
+        self.gate.on_chassis_mode(String(data='spin'))
+        self.gate.diagnostic.values[0].value = '1'
+        self.gate.tick()
+        self.assertFalse(self.gate.armed)
+        self.assertEqual(outputs[-1].twist.angular.z, 0.)
+
+        with self.assertRaises(ValueError):
+            MotionGate(parameter_overrides=[Parameter('spin_angular_speed', value=-0.1)])
 
 
 class NavigationProfileTests(unittest.TestCase):

@@ -44,6 +44,18 @@ class MotionGate(Node):
         if (not math.isfinite(self.max_linear_speed) or self.max_linear_speed <= 0.0 or
                 not math.isfinite(self.max_angular_speed) or self.max_angular_speed <= 0.0):
             raise ValueError('max_linear_speed and max_angular_speed must be finite and positive')
+        self.chassis_mode_topic = self.declare_parameter(
+            'chassis_mode_topic', '/decision2027/chassis_mode_request',
+            ParameterDescriptor(read_only=True)).value
+        self.spin_angular_speed = float(
+            self.declare_parameter('spin_angular_speed', 0.25).value)
+        self.chassis_mode_timeout = float(
+            self.declare_parameter('chassis_mode_timeout', 0.5).value)
+        if not math.isfinite(self.spin_angular_speed) or self.spin_angular_speed < 0.0:
+            raise ValueError('spin_angular_speed must be finite and non-negative')
+        if not math.isfinite(self.chassis_mode_timeout) or self.chassis_mode_timeout <= 0.0:
+            raise ValueError('chassis_mode_timeout must be finite and positive')
+        self.chassis_mode = ('normal', 0., None)
         self.require_gimbal_state = self.declare_parameter(
             'require_gimbal_state', False, ParameterDescriptor(read_only=True)).value
         yaw_joint = self.declare_parameter('yaw_joint', 'gimbal_yaw_joint').value
@@ -77,6 +89,9 @@ class MotionGate(Node):
         self.create_subscription(Bool, 'live/waypoint_active', self.waypoint_active, 1)
         self.create_subscription(
             Bool, 'live/waypoint_editor_active', self.waypoint_editor_active, 1)
+        if self.goal_owner == 'decision':
+            self.create_subscription(
+                String, self.chassis_mode_topic, self.on_chassis_mode, 1)
         self.create_service(SetBool, 'motion_gate/set_enabled', self.enable)
         self.watchdog_clock = Clock(clock_type=ClockType.STEADY_TIME)
         self.create_timer(0.02, self.tick, clock=self.watchdog_clock)
@@ -148,6 +163,11 @@ class MotionGate(Node):
     def waypoint_editor_active(self, msg):
         self.waypoint_editor_activity = (msg.data, time.monotonic())
 
+    def on_chassis_mode(self, msg):
+        mode = msg.data.strip().lower()
+        if mode in ('normal', 'spin'):
+            self.chassis_mode = (mode, time.monotonic(), self.get_clock().now().to_msg())
+
     def health(self):
         now = time.monotonic()
         for name, ttl in [('raw_cloud', .3), ('odom', .3), ('scan', .3), ('map', 3.), ('diagnostics', 1.5)]:
@@ -213,12 +233,21 @@ class MotionGate(Node):
             (self.waypoint_activity[0] and now - self.waypoint_activity[1] < .3) or
             (self.waypoint_editor_activity[0] and
              now - self.waypoint_editor_activity[1] < .3))
+        spin_requested = (
+            self.goal_owner == 'decision' and self.spin_angular_speed > 0.0 and
+            self.chassis_mode[0] == 'spin' and self.chassis_mode[2] is not None and
+            now - self.chassis_mode[1] < self.chassis_mode_timeout)
         if ready and active and self.command and now - self.command[1] < .15:
             cmd, _, stamp = self.command
             scale = min(1., self.max_linear_speed/max(math.hypot(cmd.linear.x, cmd.linear.y), 1e-12))
             output.twist.linear.x, output.twist.linear.y = cmd.linear.x*scale, cmd.linear.y*scale
-            output.twist.angular.z = max(-self.max_angular_speed, min(self.max_angular_speed, cmd.angular.z))
+            output.twist.angular.z = (
+                min(self.spin_angular_speed, self.max_angular_speed) if spin_requested
+                else max(-self.max_angular_speed, min(self.max_angular_speed, cmd.angular.z)))
             output.header.stamp = stamp  # Never refresh an old controller command's timestamp.
+        elif ready and spin_requested:
+            output.twist.angular.z = min(self.spin_angular_speed, self.max_angular_speed)
+            output.header.stamp = self.chassis_mode[2]
         self.output.publish(output)
         state = reason or ('enabled' if self.armed else 'disabled; manual enable required')
         if state != self.last_reason:

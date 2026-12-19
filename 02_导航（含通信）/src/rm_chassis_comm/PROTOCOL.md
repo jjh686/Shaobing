@@ -77,7 +77,12 @@ PC不把STOP插进半帧。尚未写出的失效速度帧撤销；已部分写�
 
 ## CAN与SP
 
-route=2 的经典CAN分片由 `can_transport.c` 定义：提议标准ID 0x320命令、0x321反馈，每个34B消息分6片，每片8B，含transfer_id和顺序/尾片标记；重组总超时20ms。新ID需要电控确认无冲突。云台保持原始session/sequence/TTL，并原样透传底盘反馈。
+route=2 的经典 CAN 通信采用标准帧（11-bit ID，1 Mbps，DLC=8，小端字节序，CRC16 `nc_crc` 校验），收发分别由 `05_云台/modules/nav_conversion/` 与 `04_底盘电控（含通信）/modules/chassis_comm/protocol/` 中的 `nav_can.h/.c` 和 `remote_can.h` 实现，每条消息拆为 3 帧有序组（`nc_group_t`）：
+
+- **导航命令（云台 → 底盘）**：标准 ID `0x330~0x332`（`NC_COMMAND_BASE=0x330`），组重组超时 `10 ms`（`NC_GROUP_MS`），发送截止 `8 ms`（`NC_TX_MS`），最大 TTL `150 ms`（`NC_MAX_TTL_MS`）；云台保持原始 `session`/`sequence`/`TTL`。
+- **底盘反馈（底盘 → 云台）**：标准 ID `0x338~0x33A`（`NC_FEEDBACK_BASE=0x338`），云台原样透传给上位机。
+- **遥控器 SBUS 转发（云台 → 底盘）**：标准 ID `0x340~0x342`（`RC_CAN_BASE=0x340`），超时 `100 ms`（`RC_CAN_TIMEOUT_MS`）。
+- **云台 Yaw 反馈旁听**：底盘 CAN2 FIFO1 旁听 GM6020 反馈帧 `0x205`（`CHASSIS_YAW_GM6020_RX_ID`）用于底盘跟随/航向对齐，导航与遥控帧隔离在 FIFO0。
 
 SP 29B命令、43B反馈维持原格式。PC的可选PTY和云台的完整帧分流器各只有一个传输所有者；底盘和SP帧整帧调度，不按字节交织。SP许可仍由原云台状态机管理，不受底盘使能服务代替。
 
