@@ -6,54 +6,96 @@
 #include "daemon.h"
 #include "bsp_log.h"
 #include "cmsis_os.h"
-#define RE_VT_SUFFER_SIZE 255U //计算的其实60U就够装两个信息了，怕不够先定100
+#define RE_VT_SUFFER_SIZE 255u       // 图传链路单次DMA接收缓冲区大小(2027接收仅0x0311, 整包69B)
+#define RE_VT_STREAM_BUFFER_SIZE 256u // 图传链路流式拼包缓冲区大小
+#define RE_VT_MAX_RX_DATA_LEN 60u    // 2027图传链路下行最大数据段长度(0x0311为60B)
+
+_Static_assert(sizeof(client2robot_data_t) == LEN_selfclient2robot, "0x0311 size mismatch");
+_Static_assert(sizeof(robot2client_data_t) == LEN_robot2selfclient_data, "0x0310 size mismatch");
 
 static USARTInstance *referee_vt_usart_instance;
 static DaemonInstance *referee_vt_daemon;
-static referee_vt_info_t referee_vt_info;  //这三个基本是模仿rm_referee.c,常规链路和图传链路的信息分开
-static void JudgeVtData(uint8_t *vt_buff)//都static了就不考虑复用性了，还是得考虑单板的车同时跑两个链路
-{
-	uint16_t judge_length; // 统计一帧数据长度
-	if (vt_buff == NULL)	   // 空数据包，则不作任何处理
-    {
-		return;
-    }
-	// 写入帧头数据(5-byte),用于判断是否开始存储裁判数据
-	memcpy(&referee_vt_info.FrameHeader, vt_buff, LEN_HEADER);
+static referee_vt_info_t referee_vt_info;  //常规链路和图传链路的信息分开
+static uint8_t referee_vt_stream[RE_VT_STREAM_BUFFER_SIZE];
+static uint16_t referee_vt_stream_len = 0u;
 
-	// 判断帧头数据(0)是否为0xA5
-	if (vt_buff[SOF] == REFEREE_SOF)
+static void JudgeVtDispatchFrame(const uint8_t *frame, uint16_t data_len)
+{
+	memcpy(&referee_vt_info.FrameHeader, frame, LEN_HEADER);
+	referee_vt_info.CmdID = (uint16_t)((uint16_t)frame[6] << 8 | frame[5]);
+
+	/* 2027 V1.0.0 图传链路下行仅保留 0x0311 (60字节), 已移除 0x0302/0x0304 */
+	switch (referee_vt_info.CmdID)
 	{
-		// 帧头CRC8校验
-		if (Verify_CRC8_Check_Sum(vt_buff, LEN_HEADER) == TRUE)
+	case ID_selfclient2robot: // 0x0311
+		if (data_len == LEN_selfclient2robot)
+			memcpy(&referee_vt_info.SelfClient2Robot, frame + DATA_Offset, LEN_selfclient2robot);
+		break;
+	default:
+		break;
+	}
+}
+
+static void JudgeVtFeedStream(const uint8_t *vt_buff, uint16_t rx_len)
+{
+	if (vt_buff == NULL || rx_len == 0u || rx_len > RE_VT_STREAM_BUFFER_SIZE)
+		return;
+
+	if ((uint16_t)(referee_vt_stream_len + rx_len) > RE_VT_STREAM_BUFFER_SIZE)
+		referee_vt_stream_len = 0u;
+
+	memcpy(referee_vt_stream + referee_vt_stream_len, vt_buff, rx_len);
+	referee_vt_stream_len = (uint16_t)(referee_vt_stream_len + rx_len);
+
+	uint16_t offset = 0u;
+	while (offset < referee_vt_stream_len)
+	{
+		if (referee_vt_stream[offset] != REFEREE_SOF)
 		{
-			// 统计一帧数据长度(byte),用于CR16校验
-			judge_length = vt_buff[DATA_LENGTH] + LEN_HEADER + LEN_CMDID + LEN_TAIL;
-			// 帧尾CRC16校验
-			if (Verify_CRC16_Check_Sum(vt_buff, judge_length) == TRUE)
-			{
-				// 2个8位拼成16位int
-				referee_vt_info.CmdID = (vt_buff[6] << 8 | vt_buff[5]);
-				// 解析数据命令码,将数据拷贝到相应结构体中(注意拷贝数据的长度)
-				// 第8个字节开始才是数据 data=7
-				switch (referee_vt_info.CmdID)// todo:加入自定义客户端相关的解析，但考虑新赛季裁判系统可能大改先暂时放置
-				{
-				case ID_custom2robot: // 0x0302
-					memcpy(&referee_vt_info.Custom2Robot, (vt_buff + DATA_Offset), LEN_custom2robot_data);
-					break;
-				case ID_selfclient2robot: // 0x0311
-					memcpy(&referee_vt_info.SelfClient2Robot,(vt_buff + DATA_Offset), LEN_selfclient2robot);
-					break;
-				}
-			}
+			offset++;
+			continue;
 		}
-		// 首地址加帧长度,指向CRC16下一字节,用来判断是否为0xA5,从而判断一个数据包是否有多帧数据
-		if (*(vt_buff + sizeof(xFrameHeader) + LEN_CMDID + referee_vt_info.FrameHeader.DataLength + LEN_TAIL) == 0xA5)
-		{ // 如果一个数据包出现了多帧数据,则再次调用解析函数,直到所有数据包解析完毕
-			JudgeVtData(vt_buff + sizeof(xFrameHeader) + LEN_CMDID + referee_vt_info.FrameHeader.DataLength + LEN_TAIL);
+
+		uint16_t avail = (uint16_t)(referee_vt_stream_len - offset);
+		if (avail < LEN_HEADER)
+			break;
+
+		if (Verify_CRC8_Check_Sum(referee_vt_stream + offset, LEN_HEADER) != TRUE)
+		{
+			offset++;
+			continue;
 		}
+
+		/* 使用完整16位小端DataLength, 修复原低8位截断与无边界递归风险 */
+		uint16_t data_len = (uint16_t)referee_vt_stream[offset + DATA_LENGTH] |
+							((uint16_t)referee_vt_stream[offset + DATA_LENGTH + 1u] << 8);
+		if (data_len > RE_VT_MAX_RX_DATA_LEN)
+		{
+			offset++;
+			continue;
+		}
+
+		uint16_t frame_len = (uint16_t)(data_len + LEN_HEADER + LEN_CMDID + LEN_TAIL);
+		if (avail < frame_len)
+			break;
+
+		if (Verify_CRC16_Check_Sum(referee_vt_stream + offset, frame_len) != TRUE)
+		{
+			offset++;
+			continue;
+		}
+
+		JudgeVtDispatchFrame(referee_vt_stream + offset, data_len);
+		offset = (uint16_t)(offset + frame_len);
 	}
 
+	if (offset > 0u)
+	{
+		uint16_t remain = (uint16_t)(referee_vt_stream_len - offset);
+		if (remain > 0u)
+			memmove(referee_vt_stream, referee_vt_stream + offset, remain);
+		referee_vt_stream_len = remain;
+	}
 }
 //图传链路需要发送一些东西
 /**
@@ -75,11 +117,16 @@ void VT_Custom_RefereeSend(uint8_t *send, uint16_t tx_len)
 static void RefereeVtCallback()
 {
     DaemonReload(referee_vt_daemon);
-    JudgeVtData(referee_vt_usart_instance->recv_buff);
+    uint16_t rx_len = referee_vt_usart_instance->last_rx_size;
+    if (rx_len > RE_VT_SUFFER_SIZE)
+        rx_len = RE_VT_SUFFER_SIZE;
+    JudgeVtFeedStream(referee_vt_usart_instance->recv_buff, rx_len);
 }
 // 裁判系统丢失处理
 static void RefereeVtLost(void *arg)
 {
+    (void)arg;
+    referee_vt_stream_len = 0u;
     USARTServiceInit(referee_vt_usart_instance);
     LOGWARNING("referee vt is jj");
 }

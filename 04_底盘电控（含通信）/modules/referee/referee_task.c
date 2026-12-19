@@ -22,10 +22,13 @@ static uint16_t s_req_supply_ammo_add = 0;             // 补给区新增兑弹�
 
 static void DeterminRobotID(void)
 {
-    // 2027协议: 红方ID < 100 (红哨兵为7), 蓝方ID > 100 (蓝哨兵为107)
-    referee_recv_info->referee_id.Robot_Color = referee_recv_info->GameRobotState.robot_id > 100 ? Robot_Blue : Robot_Red;
-    referee_recv_info->referee_id.Robot_ID = referee_recv_info->GameRobotState.robot_id;
-    referee_recv_info->referee_id.Cilent_ID = 0x0100 + referee_recv_info->referee_id.Robot_ID;
+    // 2027协议(附录二): 红方ID < 100 (红哨兵为7), 蓝方ID > 100 (蓝哨兵为107); 哨兵无对应选手端ID
+    uint16_t robot_id = referee_recv_info->GameRobotState.robot_id;
+    referee_recv_info->referee_id.Robot_Color = robot_id > 100 ? Robot_Blue : Robot_Red;
+    referee_recv_info->referee_id.Robot_ID = robot_id;
+    referee_recv_info->referee_id.Cilent_ID = (robot_id == RobotID_RSentry || robot_id == RobotID_BSentry)
+                                                  ? 0u
+                                                  : (uint16_t)(0x0100u + robot_id);
     referee_recv_info->referee_id.Receiver_Robot_ID = 0;
 }
 
@@ -91,7 +94,8 @@ void UITask(void)
     uint8_t can_pay_revive  = (info1 >> 20) & 0x01;  // bit 20: 可金币买活
     uint16_t revive_cost    = (info1 >> 21) & 0x3FF; // bit 21-30: 买活所需金币
 
-    uint8_t is_out_of_combat = (info2 >> 0) & 0x01;  // bit 0: 是否处于脱战状态
+    uint8_t is_out_of_combat = (info2 >> 0) & 0x01;       // bit 0: 是否处于脱战状态
+    uint16_t team_rem_exchange_ammo = (info2 >> 1) & 0x7FF; // bit 1-11: 队伍17mm允许发弹量的剩余可兑换数
 
     /* 2. 复活与买活安全保护 (防止因金币不足导致 bit1 卡死后续高位指令) */
     if (referee_recv_info->GameRobotState.current_HP == 0)
@@ -106,13 +110,25 @@ void UITask(void)
         s_sentry_cmd.exchange_respawn = 0;
     }
 
-    /* 3. 补给点兑弹 (单调递增闭环) */
+    /* 3. 补给点兑弹 (单调递增闭环 + 11位上限/金币/队伍余量保护, 防止低位失败卡死高位姿态指令) */
     if (s_req_supply_ammo_add > 0 && (referee_recv_info->RFIDdata.rfid_status & 0x01))
     {
         if (s_sentry_cmd.exchange_ammo_val <= acked_ammo_val)
         {
-            s_sentry_cmd.exchange_ammo_val = acked_ammo_val + s_req_supply_ammo_add;
-            s_req_supply_ammo_add = 0;
+            uint16_t remain_field = (acked_ammo_val < 2047u) ? (uint16_t)(2047u - acked_ammo_val) : 0u;
+            uint16_t gold_avail = referee_recv_info->AllowanceData.remaining_gold_coin;
+            uint16_t add_ammo = s_req_supply_ammo_add;
+            if (add_ammo > remain_field)
+                add_ammo = remain_field;
+            if (add_ammo > team_rem_exchange_ammo)
+                add_ammo = team_rem_exchange_ammo;
+            if (add_ammo > gold_avail)
+                add_ammo = gold_avail;
+            if (add_ammo > 0u)
+            {
+                s_sentry_cmd.exchange_ammo_val = acked_ammo_val + add_ammo;
+                s_req_supply_ammo_add = 0;
+            }
         }
     }
 
@@ -130,15 +146,27 @@ void UITask(void)
         s_req_remote_hp = 0;
     }
 
-    /* 5. 姿态控制与防弱化自动兜底 */
+    /* 5. 姿态控制与防弱化自动兜底 (2027 表1-23: bit0-23为普通姿态, bit32-55为强化姿态) */
     uint8_t post = s_target_posture;
-    uint8_t base_post = (post > 3) ? (post - 3) : post; // 映射为 1进攻 / 2防御 / 3移动
-    uint8_t left_sec = (info3 >> ((base_post - 1) * 8)) & 0xFF;
-
-    // 当剩余抗弱化时长 >0 且 <=5秒时，自动临时切到另一姿态防止进入弱化
-    if (left_sec > 0 && left_sec <= 5)
+    if (post >= 4u && post <= 6u)
     {
-        post = (base_post == 3) ? 2 : 3; // 移动快弱化则切防御，进攻/防御快弱化则切移动
+        uint8_t base_post = (uint8_t)(post - 3u); // 对应 1进攻 / 2防御 / 3移动
+        uint8_t powered_left_sec = (uint8_t)((info3 >> (32u + (uint32_t)(post - 4u) * 8u)) & 0xFFu);
+        // 强化姿态仍有剩余时长时保持强化姿态, 不误读普通姿态时长导致提前切走;
+        // 仅当强化姿态剩余时长为0(已退回普通姿态)时再按普通姿态防弱化兜底
+        if (powered_left_sec == 0u)
+        {
+            uint8_t normal_left_sec = (uint8_t)((info3 >> ((uint32_t)(base_post - 1u) * 8u)) & 0xFFu);
+            if (normal_left_sec > 0u && normal_left_sec <= 5u)
+                post = (base_post == 3u) ? 2u : 3u;
+        }
+    }
+    else if (post >= 1u && post <= 3u)
+    {
+        uint8_t normal_left_sec = (uint8_t)((info3 >> ((uint32_t)(post - 1u) * 8u)) & 0xFFu);
+        // 当普通姿态剩余抗弱化时长 >0 且 <=5秒时，自动临时切到另一姿态防止进入弱化
+        if (normal_left_sec > 0u && normal_left_sec <= 5u)
+            post = (post == 3u) ? 2u : 3u; // 移动快弱化则切防御，进攻/防御快弱化则切移动
     }
     s_sentry_cmd.posture_cmd = post;
 

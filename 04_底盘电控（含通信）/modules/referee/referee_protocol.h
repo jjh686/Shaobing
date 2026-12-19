@@ -18,10 +18,12 @@
 #define REFEREE_SOF 0xA5 // 起始字节,协议固定为0xA5
 #define Robot_Red 0
 #define Robot_Blue 1
-#define Communicate_Data_LEN 5 // 自定义交互数据长度，该长度决定了我方发送和他方接收，自定义交互数据协议更改时只需要更改此宏定义即可
-#define SELF_CTRL_DATA_LEN 30 //自定义控制器数据长度
-#define CLIENT_DATA_LEN 300 //自定义客户端数据长度
-#define CLIENT_DATA_RX_LEN 60 //自定义客户端数据长度
+#define Communicate_Data_LEN 5          // 自定义交互数据长度，该长度决定了我方发送和他方接收，自定义交互数据协议更改时只需要更改此宏定义即可
+#define INTERACTIVE_USER_DATA_MAX_LEN 112 // 2027协议: 0x0301 内容数据段最大112字节(总数据段<=118字节, 整包<=127字节)
+#define REFEREE_INTERACTIVE_MAX_DATA_LEN (6 + INTERACTIVE_USER_DATA_MAX_LEN) // 0x0301 数据段最大总长118字节
+#define SELF_CTRL_DATA_LEN 30           // (2026遗留保留宏, 2027已移除0x0302/0x0309)
+#define CLIENT_DATA_LEN 300             // 2027图传链路 0x0310 机器人->自定义终端数据长度(300字节, <=50Hz)
+#define CLIENT_DATA_RX_LEN 60           // 2027图传链路 0x0311 自定义终端->机器人数据长度(60字节, <=75Hz)
 
 #pragma pack(1)
 
@@ -76,7 +78,7 @@ typedef enum
 	ID_game_result = 0x0002,			   // 比赛结果数据
 	ID_game_robot_survivors = 0x0003,	   // 比赛机器人血量数据
 	ID_event_data = 0x0101,				   // 场地事件数据
-	ID_supply_projectile_booking = 0x0103, // 场地补给站预约子弹数据
+	/* 0x0103 在 2027 V1.0.0 中已移除 */
 	ID_referee_warning_t = 0x0104,		   // 裁判警告信息
 	ID_dart_info_t = 0x0105,			   // 场地飞镖发射数据
 	ID_game_robot_state = 0x0201,		   // 机器人状态数据
@@ -90,16 +92,13 @@ typedef enum
 	ID_ground_robot_pos = 0x020B,		   // 地面机器人位置数据(哨兵专用)
 	ID_sentry_info = 0x020D,			   // 哨兵自主决策信息同步(哨兵专用)
 	ID_student_interactive = 0x0301,	   // 机器人间交互数据
-	ID_custom2robot = 0x0302,                 // 自定义控制器数据
-	ID_map_interact_data = 0x0303,          //小地图交互数据
-	ID_remote_control = 0x0304,            // 图传链路键鼠数据
+	/* 0x0302/0x0304/0x0306/0x0309 在 2027 V1.0.0 中已移除 */
+	ID_map_interact_data = 0x0303,          // 小地图交互数据
 	ID_radar2server = 0x0305,              // 雷达链路数据
-	ID_customl2player = 0x0306,           // 自定义控制器向操作端发送数据
 	ID_map_sentry_path = 0x0307,           // 选手端小地图接收哨兵路径数据(哨兵专用)
 	ID_custom_info = 0x0308,               // 选手端小地图接收机器人自定义消息
-	ID_robot2custom = 0x0309,            // 机器人向自定义控制器发送数据
-	ID_robot2selfclient = 0x0310,          // 机器人向自定义客户端发送数据
-	ID_selfclient2robot = 0x0311          // 自定义客户端向机器人发送数据
+	ID_robot2selfclient = 0x0310,          // 机器人向自定义终端发送数据(图传链路, 300B, <=50Hz)
+	ID_selfclient2robot = 0x0311           // 自定义终端向机器人发送数据(图传链路, 60B, <=75Hz)
 } CmdID_e;
 
 /* 命令码数据段长,根据官方协议来定义长度，还有自定义数据长度 */
@@ -124,14 +123,10 @@ typedef enum
 	LEN_receive_data = 6 + Communicate_Data_LEN, // 0x0301
 	LEN_map_interact_data = 12,                  // 0x0303, 2027明确为12字节
 	LEN_radar2server_data = 48,					 // 0x0305
-	LEN_selfctrl2player_data = 8,				 // 0x0306
 	LEN_map_sentry_path = 105,					 // 0x0307, 哨兵小地图路径数据(105字节)
 	LEN_custom_info = 34,						 // 0x0308, 选手端自定义消息(34字节)
-	/*以上为常规链路*/
-	LEN_custom2robot_data = 30, 				 // 0x0302
-	LEN_remote_control_data = 12,   			 // 0x0304
-	LEN_robot2custom_data = 30,					 // 0x0309
-	LEN_robot2selfclient_data = 300,			 // 0x0310 
+	/*以上为常规链路，以下为图传链路 (2027 V1.0.0 仅保留 0x0310 / 0x0311)*/
+	LEN_robot2selfclient_data = 300,			 // 0x0310
 	LEN_selfclient2robot = 60					 // 0x0311, 2027更改为60字节
 } JudgeDataLength_e;
 
@@ -310,10 +305,14 @@ typedef struct
 	uint64_t sentry_info_3; // 2027新增: 各姿态弱化前剩余可持续时长 & 强化姿态剩余可持续时长(单位:秒)
 } ext_sentry_info_t;
 
-// /* ID：0x020E  Byte:  1    雷达状态*/
+// /* ID：0x020E  Byte:  8    雷达自主决策信息同步 (2027更新为8字节) */
 // typedef struct
 // {
 // 	uint8_t radar_info;
+// 	uint8_t radar_info_2;
+// 	uint16_t fortify_center_x;
+// 	uint16_t fortify_center_y;
+// 	uint16_t fortify_radius;
 // } ext_radar_info_t;
 
 /* ID: 0x0303  Byte:  12   选手端小地图交互数据 (2027更新为12字节) */
@@ -328,7 +327,7 @@ typedef struct
 
 /****************************机器人交互数据****************************/
 /****************************机器人交互数据****************************/
-/* 发送的内容数据段最大为 113 检测是否超出大小限制?实际上图形段不会超，数据段最多30个，也不会超*/
+/* 2027协议: 机器人交互数据包总长不超过127字节, 减去帧头尾9字节及交互头6字节, 内容数据段最大为112字节 */
 /* 交互数据头结构 */
 typedef struct
 {
@@ -396,7 +395,7 @@ typedef enum
 // 自定义交互数据协议，可更改，更改后需要修改最上方宏定义数据长度的值
 typedef struct
 {
-	uint8_t data[Communicate_Data_LEN]; // 数据段,n需要小于113
+	uint8_t data[Communicate_Data_LEN]; // 数据段, 2027协议最大112字节
 } robot_interactive_data_t;
 
 // 机器人交互信息_发送
@@ -512,30 +511,29 @@ typedef enum
 
 } UI_Graph_Color_e;
 
-/****************************图传链路数据****************************/
-/*cmd_id:0x0302 */
+/****************************图传链路数据 (2027 V1.0.0 仅保留 0x0310 / 0x0311)****************************/
+/* (2026遗留结构体, 仅保留定义兼容 referee_vt.h 成员布局, 不再用于收发) */
 typedef struct
 {
-	uint8_t data[SELF_CTRL_DATA_LEN]; //长度固定，26赛季为30，视情况更改
-} custom2robot_data_t; //自定义控制器发往机器人的数据
+	uint8_t data[SELF_CTRL_DATA_LEN];
+} custom2robot_data_t;
 
-/*cmd_id:0x0309 */
 typedef struct
 {
-	uint8_t data[SELF_CTRL_DATA_LEN]; //长度固定，26赛季为30，视情况更改
-} robot2custom_data_t; //机器人发往自定义控制器的数据
+	uint8_t data[SELF_CTRL_DATA_LEN];
+} robot2custom_data_t;
 
-/*cmd_id:0x0310 */
+/* cmd_id: 0x0310  Byte: 300  机器人发送给自定义终端的数据 (频率上限50Hz) */
 typedef struct
 {
-	uint8_t data[CLIENT_DATA_LEN]; //长度固定，26赛季为300，视情况更改
-} robot2client_data_t; //机器人发往自定义客户端的数据
+	uint8_t data[CLIENT_DATA_LEN];
+} robot2client_data_t;
 
-/*cmd_id:0x0311 */
+/* cmd_id: 0x0311  Byte: 60   自定义终端发送给机器人的自定义指令 (频率上限75Hz) */
 typedef struct
 {
-	uint8_t data[CLIENT_DATA_RX_LEN]; //长度固定，26赛季为300，视情况更改
-} client2robot_data_t; //自定义客户端发往机器人的数据
+	uint8_t data[CLIENT_DATA_RX_LEN];
+} client2robot_data_t;
 
 #pragma pack()
 

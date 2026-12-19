@@ -12,12 +12,12 @@ typedef struct
 {
    xFrameHeader FrameHeader;
    uint16_t CmdID;
-   robot2custom_data_t  Controller_Data;
+   robot2client_data_t Controller_Data; // 2027图传链路上行仅保留 0x0310 (300字节)
    uint16_t frametail;
-} Robot_Custom_ReFresh_t; // 自定义控制器数据
+} Robot_Custom_ReFresh_t; // 机器人发往自定义终端数据 (0x0310)
 
 #pragma pack()
 
-void CustomDataRefresh(robot2custom_data_t Robot_Data);
+void CustomDataRefresh(robot2client_data_t Robot_Data);
 
 #endif
