@@ -106,6 +106,6 @@ USB上增加46字节反馈，route=2，与SP43B和底盘34B帧整帧分流。它
 | 36、40 | f32×2 | 真实编码器对应角速度，rad/s |
 | 44 | u16 | 前44字节CRC16，小端 |
 
-只有status的低3位全部有效且FAULT未置位，PC才发布可用于动态TF的关节状态。固定编码器零位与正方向独立标定；上电启动角和IMU绝对yaw不能代替关节零位。
+PC 只发布“当前模式所需关节的 VALID 位 + CALIBRATED 位都有效且 FAULT 未置位”的关节状态：yaw+pitch 模式要求低 3 位（yaw/pitch/标定）全部有效；yaw-only 模式（`require_pitch_joint=false`）只要求 `RM_GIMBAL_YAW_VALID|RM_GIMBAL_CALIBRATED`，此时云台板不置 `RM_GIMBAL_PITCH_VALID`，pitch 数值与角速度填 0。固定编码器零位与正方向独立标定；上电启动角和IMU绝对yaw不能代替关节零位。
 
 PC验证回显seq/session对应最近实际完整发送的命令，再以PC发送/接收与MCU接收/发送四时间戳估算时钟偏移，拒绝采样不推进、倒序和异常时延。映射是软件时钟估计，受1ms MCU时钟量化、链路非对称和调度影响，不等于硬件同步。

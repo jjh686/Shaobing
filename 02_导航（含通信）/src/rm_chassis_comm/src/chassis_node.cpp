@@ -54,8 +54,9 @@ public:
     frame_ms_=fixed<int>("frame_ready_timeout_ms",100);
     yaw_joint_=fixed<std::string>("yaw_joint_name","gimbal_yaw_joint");
     pitch_joint_=fixed<std::string>("pitch_joint_name","gimbal_pitch_joint");
+    require_pitch_=fixed<bool>("require_pitch_joint",true);
     if(gimbal_ms_<20||gimbal_ms_>100||frame_ms_<20||frame_ms_>200||
-       yaw_joint_.empty()||pitch_joint_.empty()||yaw_joint_==pitch_joint_||
+       yaw_joint_.empty()||(require_pitch_&&(pitch_joint_.empty()||yaw_joint_==pitch_joint_))||
        ((require_gimbal_||require_frame_)&&route_!=2))throw std::invalid_argument("Invalid gimbal state gate");
     if((route_!=1&&route_!=2)||hz_<10||hz_>100||command_ms_<20||command_ms_>250||
       command_ms_<2000.0/hz_||feedback_ms_<50||feedback_ms_>2000||frame_.empty()||
@@ -185,7 +186,8 @@ private:
     const auto arrived=Steady::now();
     if(!sent.valid||sent.sequence!=value.sequence||arrived-sent.at>=std::chrono::milliseconds(100))return;
     last_gimbal_status_=value.status;
-    const auto required=RM_GIMBAL_YAW_VALID|RM_GIMBAL_PITCH_VALID|RM_GIMBAL_CALIBRATED;
+    const uint16_t required=static_cast<uint16_t>(RM_GIMBAL_YAW_VALID|RM_GIMBAL_CALIBRATED|
+      (require_pitch_?RM_GIMBAL_PITCH_VALID:0u));
     if((value.status&required)!=required || (value.status&RM_GIMBAL_FAULT)) {invalidateGimbal();return;}
     auto mapped=gimbal_clock_.observe(value.uptime_ms,value.command_received_ms,value.sample_ms,
       steadyMs(sent.at),steadyMs(arrived));
@@ -198,8 +200,11 @@ private:
       std::chrono::duration<double,std::milli>(mapped->sample_host_ms)));
     sensor_msgs::msg::JointState msg;
     msg.header.stamp=this->now()-rclcpp::Duration::from_seconds(age*0.001);
-    msg.header.frame_id=frame_;msg.name={yaw_joint_,pitch_joint_};
-    msg.position={value.yaw,value.pitch};msg.velocity={value.yaw_rate,value.pitch_rate};
+    msg.header.frame_id=frame_;
+    msg.name.push_back(yaw_joint_);msg.position.push_back(value.yaw);msg.velocity.push_back(value.yaw_rate);
+    if(require_pitch_) {
+      msg.name.push_back(pitch_joint_);msg.position.push_back(value.pitch);msg.velocity.push_back(value.pitch_rate);
+    }
     joints_->publish(msg);
   }
   std::array<uint8_t,RM_FRAME_SIZE> makeCommand(Time now,std::optional<Time> * expiry=nullptr) {
@@ -360,6 +365,7 @@ private:
     add("route",std::to_string(route_));add("enabled",enabled_?"true":"false");
     add("frame_id",frame_);add("use_stamped_commands",stamped_commands_?"true":"false");
     add("require_gimbal_state",require_gimbal_?"true":"false");
+    add("require_pitch_joint",require_pitch_?"true":"false");
     add("require_frame_ready",require_frame_?"true":"false");
     add("session",std::to_string(session_));add("fault_mask",have_feedback_?std::to_string(feedback_.fault_mask):"unknown");
     add("received_bytes",std::to_string(received_bytes_));
@@ -413,7 +419,7 @@ private:
   int fd_=-1,pty_master_=-1,pty_slave_=-1;
   uint32_t session_=0;uint16_t sequence_=0;
   uint64_t received_bytes_=0,decoded_feedback_=0,decoded_gimbal_=0;
-  bool stamped_commands_=false,require_gimbal_=false,require_frame_=false,frame_ready_=false;
+  bool stamped_commands_=false,require_gimbal_=false,require_frame_=false,require_pitch_=true,frame_ready_=false;
   int64_t enable_stamp_floor_=0,last_command_stamp_=0;
   int gimbal_ms_=60,frame_ms_=100;uint16_t last_gimbal_status_=0;
   double gimbal_uncertainty_ms_=0;

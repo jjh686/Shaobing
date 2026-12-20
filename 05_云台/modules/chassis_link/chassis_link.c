@@ -5,6 +5,8 @@
 #include "chassis_link_config.h"
 #include "chassis_link_debug.h"
 #include "nav_joint_config.h"
+#include "gimbal.h"
+#include "gimbal_config.h"
 #include "nav_gateway.h"
 #include "rm_chassis_comm/gimbal_protocol.h"
 #include "bsp_can.h"
@@ -12,7 +14,18 @@
 #include "bsp_usb.h"
 #include "remote_control.h"
 #include "remote_can.h"
+#include <math.h>
 #include <string.h>
+
+static float WrapPi(float angle)
+{
+    const float pi = 3.14159265358979323846f;
+    const float two_pi = 6.28318530717958647692f;
+    float wrapped = fmodf(angle, two_pi);
+    if (wrapped > pi) wrapped -= two_pi;
+    else if (wrapped < -pi) wrapped += two_pi;
+    return wrapped;
+}
 
 /* 模块私有队列和会话状态。 */
 typedef struct
@@ -368,6 +381,8 @@ void ChassisLinkUpdate(void)
     if (gateway.gate.ack_valid && (uint32_t)(now - joint_ms) >= CHASSIS_LINK_JOINT_PERIOD_MS)
     {
         joint_ms = now;
+        GimbalState gimbal;
+        GimbalGetState(&gimbal);
         rm_gimbal_t g = {0};
         g.route = 2;
         g.uptime_ms = now;
@@ -375,9 +390,25 @@ void ChassisLinkUpdate(void)
         g.command_received_ms = gateway.command_received_ms;
         g.session = gateway.gate.command.session;
         g.sequence = gateway.gate.command.sequence;
-        /* No chassis-relative calibration exists in the supplied sources.
-         * Zero values carry NO VALID/CALIBRATED bits, so the PC rejects them. */
-        g.status = 0;
+        const uint8_t yaw_valid = (uint8_t)(
+            NAV_JOINT_CALIBRATED && gimbal.yaw_ready && !gimbal.driver_fault &&
+            (uint32_t)(now - gimbal.yaw_feedback_tick) <= 500u);
+        if (yaw_valid)
+        {
+            const float yaw = (gimbal.yaw_mechanical_deg - NAV_YAW_JOINT_ZERO_DEG) *
+                              GIMBAL_RAD_PER_DEG * NAV_YAW_JOINT_SIGN;
+            g.status = RM_GIMBAL_YAW_VALID | RM_GIMBAL_CALIBRATED;
+            g.sample_ms = gimbal.yaw_feedback_tick;
+            g.sample_age_ms = (uint16_t)(now - gimbal.yaw_feedback_tick);
+            g.yaw = WrapPi(yaw);
+            g.yaw_rate = gimbal.yaw_mechanical_rate_rad_s * NAV_YAW_JOINT_SIGN;
+            /* Pitch does not move the radar in yaw-only mode; leave the axis
+             * unclaimed (zero value/rate) so the PC never uses it. */
+        }
+        else if (gimbal.driver_fault)
+        {
+            g.status = RM_GIMBAL_FAULT;
+        }
         uint8_t frame[RM_GIMBAL_FRAME_SIZE];
         if (rm_encode_gimbal(&g, frame))
             USBTransmit(frame, sizeof(frame));

@@ -1,4 +1,5 @@
-# Explicitly loaded by sentry_reality.launch.py; distances m, angles rad.
+# Explicitly loaded by sentry_reality.launch.py (legacy); distances m, angles rad.
+# The current yaw-only live navigation uses local/live_mounting.yaml instead.
 # Values under frames must be measured on THIS robot before confirmation.
 serial:
   frame_id: base_footprint

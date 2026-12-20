@@ -324,6 +324,16 @@ static void PitchFeedbackKeepsRadianConvention(void)
     GimbalGetState(&result);
     Near(result.pitch_mechanical_deg, 3.0f, 1e-6f);
     Near(result.pose.pitch, pitch, 1e-6f);
+    yaw_stub.measure.total_angle = yaw_stub.startup_angle + 2.0f;
+    yaw_stub.measure.speed_aps = 30.0f;
+    GimbalGetState(&result);
+    Near(result.yaw_mechanical_deg, 2.0f, 1e-6f);
+    Near(result.yaw_mechanical_rate_rad_s, 30.0f * GIMBAL_RAD_PER_DEG, 1e-6f);
+    CHECK(result.yaw_feedback_tick == yaw_stub.last_feedback_tick);
+    CHECK(result.yaw_ready && result.pitch_ready && result.motors_ready);
+    clock_ms += GIMBAL_MOTOR_TIMEOUT_MS + 1u;
+    GimbalGetState(&result);
+    CHECK(!result.yaw_ready && !result.motors_ready);
 }
 /* Physical installation regression: yaw remains about IMU +Z, while the
  * pitch motor rotates IMU +X. Check mixed poses/rates, not just Euler names.

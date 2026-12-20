@@ -30,6 +30,7 @@ flags = ['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-g',
          '-DCHASSIS_COMM_HOST_TEST', '-fsanitize=undefined', '-fno-sanitize-recover=all',
          '-I' + str(root / 'tests/navigation_stubs'), '-I' + str(nav),
          '-I' + str(root / 'modules/chassis_link'),
+         '-I' + str(root / 'application/gimbal'),
          '-I' + str(root / 'application/communication'), '-I' + str(chassis),
          '-I' + str(reference / 'tests/stubs')]
 codecs = [nav / name for name in ('protocol.c', 'mcu_link.c', 'nav_can.c')]
@@ -74,7 +75,8 @@ with tempfile.TemporaryDirectory(prefix='gimbal-can-compat-') as temporary:
     for variant, enabled in (('locked', '0'), ('enabled', '1')):
         run('chain_' + variant,
             [chain, chassis / 'chassis_comm.c', chassis / 'chassis_comm_port.c',
-             root / 'modules/chassis_link/chassis_link.c', *codecs, *gateway],
+             root / 'modules/chassis_link/chassis_link.c', *codecs, *gateway,
+             root / 'tests/navigation_stubs/gimbal_stub.c'],
             ['-DCHASSIS_COMM_ALLOW_MOTION=' + enabled,
              '-DCHASSIS_COMM_AXES_VERIFIED=' + enabled])
 print('PASS CAN compatibility: 7 executables; 04 sources unchanged; no hardware accessed')

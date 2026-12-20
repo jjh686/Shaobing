@@ -7,8 +7,11 @@ typedef struct {
     GimbalPose pose;
     float yaw_continuous; /* rad, unwrapped since INS startup */
     float yaw_mechanical_deg, pitch_mechanical_deg; /* power-on encoder anchor */
+    float yaw_mechanical_rate_rad_s, pitch_mechanical_rate_rad_s;
     uint32_t tick;
+    uint32_t yaw_feedback_tick, pitch_feedback_tick; /* driver feedback timestamps */
     uint8_t pose_valid, motors_ready, driver_fault;
+    uint8_t yaw_ready, pitch_ready; /* per-axis fresh encoder feedback */
 } GimbalState;
 void GimbalInit(void);
 void GimbalUpdateFeedback(void); /* INS task, 1 kHz, sole pose writer */

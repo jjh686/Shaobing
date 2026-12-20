@@ -8,9 +8,9 @@ bash scripts/run_live_exploration.sh build
 bash scripts/run_live_exploration.sh mapping rviz:=true
 ```
 
-`mapping` 不打开底盘 USB。自动探索使用 `navigation PORT`，但当前 `local/live_mounting.yaml` 仍是未确认状态：本车雷达只随云台 yaw 轴转动（`fixed_gimbal: false`、`gimbal.lidar_follows_pitch: false`），缺少 yaw 轴位置及雷达相对 yaw 轴的外参，入口会拒绝启动导航。不要仅把确认标志改为 true；先完成实测并填写对应模式的数据。
+`mapping` 不打开底盘 USB。自动探索使用 `navigation PORT`。2026-12-20 已按用户确认填写并启用 `local/live_mounting.yaml`：本车雷达只随云台 yaw 轴转动（`fixed_gimbal: false`、`gimbal.lidar_follows_pitch: false`），`yaw_pivot_m: [0,0,0]`、`lidar_translation_m: [-0.032,0.139,0.382]`、`lidar_rotation_rpy_rad: [-0.7853981634,0,0]`，`configured/gimbal.configured` 已置 true。编码器零位是上电锚点，上电时应保持云台朝正前方。
 
-动态模式（`fixed_gimbal: false`）下，本车雷达只随云台 yaw 轴转动（`gimbal.lidar_follows_pitch: false`，pitch 时雷达不动）；同时保留 `lidar_follows_pitch: true` 的 yaw+pitch 兼容模式。`gimbal_tf_bridge` 发布关节 TF，`lio_frames` 用关节角计算动态外参，`motion_gate` 和底盘通信节点要求云台状态与所用关节反馈有效。
+动态模式（`fixed_gimbal: false`）下，本车雷达只随云台 yaw 轴转动（`gimbal.lidar_follows_pitch: false`，pitch 时雷达不动）；同时保留 `lidar_follows_pitch: true` 的 yaw+pitch 兼容模式。`gimbal_tf_bridge` 发布关节 TF，`lio_frames` 用关节角计算动态外参，`motion_gate` 和底盘通信节点要求云台状态与所用关节反馈有效。Yaw-only 时底盘通信节点以 `require_pitch_joint:=false` 只要求 yaw 有效位+`CALIBRATED`，这与 yaw+pitch 模式不同。
 
 航点功能：`/waypoint_manager/record_waypoint` 记录当前位姿到 CSV，`/waypoint_manager/start_waypoint_through` 通过 Nav2 `NavigateThroughPoses` 连续执行；RViz 中可用 `waypoint_editor` 的 Waypoint Editor 面板编辑/启动 CSV 航点（服务 `/start_waypoint_editor_through`）。终点接近由 `goal_approach_controller` 做差速朝向贴合，不横移。
 
@@ -18,4 +18,4 @@ bash scripts/run_live_exploration.sh mapping rviz:=true
 
 旧 `measured_mounting.yaml` 的水平安装、20 cm 高度已不适用，已撤销其确认状态。
 
-本轮上位机改动不需要重新生成或烧录 C 板固件。固件仍按根目录 AGENTS.md 归属：云台在 `05_云台/`，底盘在 `04_底盘电控（含通信）/chassis_driver/basic_framework/`。
+2026-12-20 为导航新增了云台 C 板的真实 yaw 编码器反馈（`05_云台` 中 `chassis_link`/`gimbal` 改动，`NAV_JOINT_CALIBRATED=1`），**本轮到实车实测导航前必须重新编译并烧录云台板固件**，输出仍为 `_flash/Gimbal_USB_CAN1.elf/.hex`。底盘 C 板未改动。固件归属：云台在 `05_云台/`，底盘在 `04_底盘电控（含通信）/chassis_driver/basic_framework/`。

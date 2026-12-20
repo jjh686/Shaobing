@@ -1,4 +1,7 @@
-# Gimbal pivots and ECD zero are UNKNOWN: geometry_confirmed must stay false.
+# LEGACY path: only sentry_reality.launch.py / old run_sentry.sh read this file.
+# The current yaw-only live navigation uses local/live_mounting.yaml instead.
+# Its yaw+pitch pivots and ECD zero are still unmeasured and its static lidar TF
+# is the old fixed mount, so geometry_confirmed must stay false here.
 # Static lidar mounting was confirmed by user on 2026-11-10.
 serial:
   frame_id: base_footprint
@@ -16,7 +19,7 @@ serial:
   command_timeout_ms: 150
   feedback_timeout_ms: 250
 frames:
-  geometry_confirmed: false
+  geometry_confirmed: false  # legacy sentry_reality path only; live navigation uses live_mounting.yaml
   publish_tf: true
   body_frame: base_footprint
   yaw_frame: gimbal_yaw

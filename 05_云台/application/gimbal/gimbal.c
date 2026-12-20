@@ -349,13 +349,31 @@ void GimbalGetState(GimbalState *out)
     uint32_t now=HAL_GetTick();
     out->pose_valid=out->pose_valid && (uint32_t)(now-out->tick)<=GIMBAL_INS_TIMEOUT_MS;
     out->driver_fault=(yaw_motor && yaw_motor->fault_latched) || (pitch_motor && pitch_motor->fault_latched);
-    out->motors_ready=MotorFresh(yaw_motor,now) && PitchMotorFresh(pitch_motor,now);
-    if (yaw_motor && yaw_motor->feedback_seen)
+    uint8_t yaw_fresh=MotorFresh(yaw_motor,now) ? 1u : 0u;
+    uint8_t pitch_fresh=PitchMotorFresh(pitch_motor,now) ? 1u : 0u;
+    out->yaw_ready=yaw_fresh;
+    out->pitch_ready=pitch_fresh;
+    out->motors_ready=yaw_fresh && pitch_fresh;
+    out->yaw_mechanical_rate_rad_s=0.0f;
+    out->pitch_mechanical_rate_rad_s=0.0f;
+    out->yaw_feedback_tick=0;
+    out->pitch_feedback_tick=0;
+    if (yaw_motor && yaw_motor->feedback_seen) {
         out->yaw_mechanical_deg=yaw_motor->measure.total_angle-yaw_motor->startup_angle;
-    if (pitch_motor && pitch_motor->feedback_seen)
+        out->yaw_mechanical_rate_rad_s=yaw_motor->measure.speed_aps*GIMBAL_RAD_PER_DEG;
+        out->yaw_feedback_tick=yaw_motor->last_feedback_tick;
+    }
+    if (pitch_motor && pitch_motor->feedback_seen) {
         out->pitch_mechanical_deg=pitch_motor->measure.total_angle-pitch_motor->startup_angle;
+        out->pitch_mechanical_rate_rad_s=pitch_motor->measure.velocity_rad_s;
+        out->pitch_feedback_tick=pitch_motor->last_feedback_tick;
+    }
     __set_PRIMASK(mask);
     float pitch_imu_deg = out->pose.pitch / GIMBAL_RAD_PER_DEG;
+    if (!isfinite(out->yaw_mechanical_deg) || !isfinite(out->yaw_mechanical_rate_rad_s))
+        out->yaw_ready=0;
+    if (!isfinite(out->pitch_mechanical_deg) || !isfinite(out->pitch_mechanical_rate_rad_s))
+        out->pitch_ready=0;
     if (!isfinite(out->yaw_mechanical_deg) || !isfinite(out->pitch_mechanical_deg) ||
         !isfinite(pitch_imu_deg))
         out->motors_ready=0;

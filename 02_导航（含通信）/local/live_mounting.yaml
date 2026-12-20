@@ -4,7 +4,9 @@
 # （local/measured_mounting.yaml 是 2026-11-10 的旧值，已撤销确认，不要再用）
 #
 # 2026-12-20 用户确认：本车雷达随云台 yaw 轴转动，pitch 俯仰时雷达不动，
-# 因此 lidar_follows_pitch: false。以下外参仍需实测后填写。
+# 因此 lidar_follows_pitch: false。同日用户确认当前估算、反馈零位（上电朝前为 0°）、
+# yaw 正方向（俯视逆时针）与编码器有效性，准备开始实测导航。
+# 注意：编码器零位是上电锚点，上电时应保持云台朝正前方。
 #
 # fixed_gimbal: false 且 lidar_follows_pitch: true（雷达随 yaw+pitch）:
 #   TF: base_footprint -> gimbal_yaw -> gimbal_pitch -> front_mid360
@@ -29,17 +31,13 @@
 # 为 true；默认 yaw 关节名为 gimbal_yaw_joint。所有向量均用米；
 # 旋转顺序都是 R = Rz(yaw) * Ry(pitch) * Rx(roll)。
 #
-# 雷达随云台模式仍缺（必须实测，不能猜）：
-#   gimbal.yaw_pivot_m / lidar_translation_m / lidar_rotation_rpy_rad
-# 未确认时配置保持：
-#   configured: false
-#   gimbal.configured: false
-# 否则 lio_frames 会拒绝启动；动态模式下不会发布里程计/TF/点云，
-# motion_gate 也不会使能底盘。固定模式（fixed_gimbal: true）只使用
-# translation_m / rotation_rpy_rad（需顶层 configured: true）；
-# 动态模式只使用 gimbal 下的外参（需 gimbal.configured: true），二者不要互填。
+# 2026-12-20 用户确认当前估算并启用：A=C（yaw 轴与 z=0 地面交点=四轮中心地面投影），
+# 雷达原点相对 A 为 [-0.032, 0.139, 0.382] m；雷达相对 base 姿态为
+# Rz(0)Ry(0)Rx(-45°) = [-0.7853981634, 0, 0] rad。以下 configured 已置 true。
+# fixed_gimbal:true 的固定模式仍需有自己的 translation_m / rotation_rpy_rad
+# （当前 rotation_rpy_rad 仍为 null，未启用固定模式）；动态模式只用 gimbal 字段。
 # ============================================================
-configured: false
+configured: true
 fixed_gimbal: false
 footprint_confirmed: true  # User: measured from the same rotation center to the whole vehicle's outer edges.
 parent_frame: base_footprint
@@ -47,15 +45,14 @@ child_frame: front_mid360
 # 固定云台模式使用（fixed_gimbal: true）；当前为未确认的旧位置记录，姿态仍缺。
 translation_m: [0.044, 0.04425, 0.39336]  # User confirmed front-left of the chassis rotation center.
 rotation_rpy_rad: [null, null, null]  # T_base_lidar; Rz(yaw) Ry(pitch) Rx(roll)
-# 雷达随云台 yaw 转动模式使用（fixed_gimbal: false）。以下均为待实测值，
-# 置 null 是为了防止误把估算/旧值当成实车外参。
+# 雷达随云台 yaw 转动模式使用（fixed_gimbal: false）。2026-12-20 用户确认当前估算并启用。
 gimbal:
-  configured: false
+  configured: true
   lidar_follows_pitch: false  # 2026-12-20 user: radar turns with yaw only; pitch does not move it.
   yaw_joint: gimbal_yaw_joint
-  yaw_pivot_m: [null, null, null]  # A = yaw 轴与 z=0 实际地面的交点，建议 z=0
-  lidar_translation_m: [null, null, null]   # yaw=0 时 O − A（雷达原点相对 A）
-  lidar_rotation_rpy_rad: [null, null, null]  # yaw=0 时雷达相对 base 的姿态
+  yaw_pivot_m: [0.0, 0.0, 0.0]  # A=C，yaw 轴与 z=0 地面交点（=四轮中心地面投影）
+  lidar_translation_m: [-0.032, 0.139, 0.382]   # yaw=0 时 O − A（雷达原点相对 A）
+  lidar_rotation_rpy_rad: [-0.7853981634, 0.0, 0.0]  # yaw=0 时雷达相对 base 的姿态，Rx(-45°)
 # User's measured bounding rectangle to the whole vehicle's outer edges.
 footprint_xy_m:
   - [0.29666, 0.46458]
