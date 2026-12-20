@@ -1,4 +1,8 @@
-"""Publish gimbal yaw/pitch TF frames from validated chassis joint feedback."""
+"""Publish gimbal TF frames from validated chassis joint feedback.
+
+Radar can follow yaw only or both yaw and pitch; the pitch frame is published
+only when gimbal.lidar_follows_pitch is true.
+"""
 import math
 import time
 import rclpy
@@ -55,15 +59,18 @@ class GimbalTfBridge(Node):
             yaw_transform.transform.translation.z = map(float, self.mounting.yaw_pivot)
         yaw_transform.transform.rotation.z = math.sin(yaw / 2.)
         yaw_transform.transform.rotation.w = math.cos(yaw / 2.)
-        pitch_transform = TransformStamped()
-        pitch_transform.header.stamp = msg.header.stamp
-        pitch_transform.header.frame_id = self.yaw_frame
-        pitch_transform.child_frame_id = self.pitch_frame
-        pitch_transform.transform.translation.x, pitch_transform.transform.translation.y, \
-            pitch_transform.transform.translation.z = map(float, self.mounting.pitch_pivot)
-        pitch_transform.transform.rotation.y = math.sin(pitch / 2.)
-        pitch_transform.transform.rotation.w = math.cos(pitch / 2.)
-        self.tf.sendTransform([yaw_transform, pitch_transform])
+        transforms = [yaw_transform]
+        if self.mounting.lidar_follows_pitch:
+            pitch_transform = TransformStamped()
+            pitch_transform.header.stamp = msg.header.stamp
+            pitch_transform.header.frame_id = self.yaw_frame
+            pitch_transform.child_frame_id = self.pitch_frame
+            pitch_transform.transform.translation.x, pitch_transform.transform.translation.y, \
+                pitch_transform.transform.translation.z = map(float, self.mounting.pitch_pivot)
+            pitch_transform.transform.rotation.y = math.sin(pitch / 2.)
+            pitch_transform.transform.rotation.w = math.cos(pitch / 2.)
+            transforms.append(pitch_transform)
+        self.tf.sendTransform(transforms)
 
 
 def main():

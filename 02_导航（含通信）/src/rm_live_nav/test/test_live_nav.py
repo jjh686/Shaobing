@@ -39,6 +39,16 @@ def dynamic_mounting():
     return data
 
 
+def yaw_only_mounting():
+    data = mounting()
+    data['fixed_gimbal'] = False
+    data['gimbal'] = dict(
+        configured=True, lidar_follows_pitch=False, yaw_joint='gimbal_yaw_joint',
+        yaw_pivot_m=[.1, -.2, .35], lidar_translation_m=[.02, .01, -.03],
+        lidar_rotation_rpy_rad=[.1, -.2, .3])
+    return data
+
+
 class GeometryTests(unittest.TestCase):
     def test_unconfirmed_or_missing_mount_is_rejected(self):
         for field, value in [('configured', False), ('footprint_confirmed', False),
@@ -65,6 +75,34 @@ class GeometryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_mounting(data)
         data = dynamic_mounting()
+        data['gimbal']['yaw_pivot_m'] = [0., None, 0.]
+        with self.assertRaises(ValueError):
+            validate_mounting(data)
+
+    def test_yaw_only_gimbal_geometry_ignores_pitch(self):
+        mount = validate_mounting(yaw_only_mounting())
+        self.assertFalse(mount.fixed)
+        self.assertFalse(mount.lidar_follows_pitch)
+        self.assertIsNone(mount.pitch_joint)
+        self.assertIsNone(mount.pitch_pivot)
+        yaw = .4
+        translation, base_lidar = mount.base_lidar(yaw, 0.)
+        for pitch in (-.8, .5, 1.2):
+            other_t, other_r = mount.base_lidar(yaw, pitch)
+            np.testing.assert_allclose(other_t, translation, atol=1e-12)
+            np.testing.assert_allclose(other_r, base_lidar, atol=1e-12)
+        yaw_r = rpy_matrix([0., 0., yaw])
+        expected_t = mount.yaw_pivot + yaw_r @ mount.lidar_translation
+        expected_r = yaw_r @ rpy_matrix(mount.lidar_rpy)
+        np.testing.assert_allclose(translation, expected_t, atol=1e-12)
+        np.testing.assert_allclose(base_lidar, expected_r, atol=1e-12)
+        with self.assertRaises(ValueError):
+            mount.base_lidar(float('nan'), 0.)
+        data = yaw_only_mounting()
+        data['gimbal']['lidar_follows_pitch'] = 'false'
+        with self.assertRaises(ValueError):
+            validate_mounting(data)
+        data = yaw_only_mounting()
         data['gimbal']['yaw_pivot_m'] = [0., None, 0.]
         with self.assertRaises(ValueError):
             validate_mounting(data)
@@ -147,6 +185,22 @@ class GeometryTests(unittest.TestCase):
             tracker.sample_at(stamp_ns - 1, 5_000_000_000, 10.0))
         with self.assertRaises(ValueError):
             JointStateTracker('yaw_joint', 'pitch_joint', timeout=.3, max_hold=.4)
+
+    def test_yaw_only_joint_tracker_uses_only_yaw(self):
+        tracker = JointStateTracker('yaw_joint', None, timeout=.3, max_hold=.1)
+        stamp_ns = 4_900_000_000
+        joint = SimpleNamespace(
+            header=SimpleNamespace(stamp=SimpleNamespace(
+                sec=stamp_ns // 1_000_000_000, nanosec=stamp_ns % 1_000_000_000)),
+            name=['yaw_joint'], position=[.4])
+        tracker.on_valid(SimpleNamespace(data=True), 10.0)
+        self.assertTrue(tracker.on_joint(
+            joint, now_clock_ns=5_000_000_000, now_monotonic=10.0))
+        self.assertEqual(
+            tracker.sample_at(stamp_ns, 5_000_000_000, 10.0), (.4, 0.))
+        joint.name, joint.position = ['pitch_joint'], [.2]
+        self.assertFalse(tracker.on_joint(
+            joint, now_clock_ns=5_000_000_000, now_monotonic=10.0))
 
     def test_vehicle_points_removed_but_external_obstacle_retained(self):
         mount = validate_mounting(mounting())
@@ -437,6 +491,23 @@ class GateTests(unittest.TestCase):
         self.gate.gimbal_valid(Bool(data=False))
         self.gate.tick()
         self.assertFalse(self.gate.armed)
+
+    def test_yaw_only_gimbal_joint_feedback_is_required(self):
+        self.gate.destroy_node()
+        self.gate = MotionGate(parameter_overrides=[
+            Parameter('require_gimbal_state', value=True),
+            Parameter('lidar_follows_pitch', value=False)])
+        self.populate()
+        self.gate.gimbal_valid(Bool(data=True))
+        joints = JointState()
+        joints.header.stamp = self.gate.get_clock().now().to_msg()
+        joints.name = ['gimbal_yaw_joint']
+        joints.position = [.2]
+        self.gate.gimbal_joint(joints)
+        self.assertEqual(self.gate.health(), '')
+        self.arm()
+        self.gate.tick()
+        self.assertTrue(self.gate.armed)
 
 
 class NavigationProfileTests(unittest.TestCase):

@@ -162,10 +162,12 @@ def setup(context):
             Node(package='rm_live_nav', executable='motion_gate', output='screen',
                  parameters=[{'stop_radius': radius, 'goal_owner': goal_owner,
                               'max_linear_speed': max_linear, 'max_angular_speed': max_angular,
-                              'require_gimbal_state': dynamic_gimbal},
+                              'require_gimbal_state': dynamic_gimbal,
+                              'lidar_follows_pitch': mounting.lidar_follows_pitch},
                              *([] if mounting.fixed else [{
                                  'yaw_joint': mounting.yaw_joint,
-                                 'pitch_joint': mounting.pitch_joint}])]),
+                                 **({'pitch_joint': mounting.pitch_joint}
+                                    if mounting.lidar_follows_pitch else {})}])]),
             Node(package='rm_live_nav', executable='waypoint_manager', output='screen',
                  parameters=[{'waypoint_file': waypoint_file, 'frame_id': 'map',
                               'base_frame': 'base_footprint'}]),
@@ -175,18 +177,20 @@ def setup(context):
                  name='waypoint_through_nav2', output='screen',
                  parameters=[{'waypoint_file': waypoint_file, 'frame_id': 'map'}]))
         if dynamic_gimbal:
+            lidar_parent = 'gimbal_pitch' if mounting.lidar_follows_pitch else 'gimbal_yaw'
             nodes += [
                 Node(package='rm_live_nav', executable='gimbal_tf_bridge', output='screen',
                      parameters=[{'mounting_config': value('mounting_config')}]),
                 Node(package='tf2_ros', executable='static_transform_publisher',
-                     name='live_lidar_on_pitch',
+                     name=('live_lidar_on_pitch' if mounting.lidar_follows_pitch
+                           else 'live_lidar_on_yaw'),
                      arguments=['--x', str(mounting.lidar_translation[0]),
                                 '--y', str(mounting.lidar_translation[1]),
                                 '--z', str(mounting.lidar_translation[2]),
                                 '--roll', str(mounting.lidar_rpy[0]),
                                 '--pitch', str(mounting.lidar_rpy[1]),
                                 '--yaw', str(mounting.lidar_rpy[2]),
-                                '--frame-id', 'gimbal_pitch', '--child-frame-id', 'front_mid360']),
+                                '--frame-id', lidar_parent, '--child-frame-id', 'front_mid360']),
             ]
         else:
             nodes.append(Node(package='tf2_ros', executable='static_transform_publisher',

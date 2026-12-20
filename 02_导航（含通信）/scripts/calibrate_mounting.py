@@ -161,8 +161,9 @@ def rejects_dynamic_config(path):
             if value in ('false', 'no', 'off', '0'):
                 print('[x] %s 当前是 fixed_gimbal: false（雷达随云台转动）。\n'
                       '    这个脚本只测固定安装 T_base_lidar 的静态 roll/pitch/yaw；\n'
-                      '    云台转动时需要另外实测 gimbal.yaw_pivot_m / pitch_pivot_m /\n'
-                      '    lidar_translation_m / lidar_rotation_rpy_rad，拒绝把静态结果写进动态配置。'
+                      '    云台转动时需要另外实测 gimbal 下的外参：本车只随 yaw 时测\n'
+                      '    yaw_pivot_m / lidar_translation_m / lidar_rotation_rpy_rad，\n'
+                      '    若随 yaw+pitch 还需 pitch_pivot_m，拒绝把静态结果写进动态配置。'
                       % path, file=sys.stderr)
                 return True
     return False

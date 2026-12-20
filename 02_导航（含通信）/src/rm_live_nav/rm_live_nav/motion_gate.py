@@ -48,6 +48,7 @@ class MotionGate(Node):
             'require_gimbal_state', False, ParameterDescriptor(read_only=True)).value
         yaw_joint = self.declare_parameter('yaw_joint', 'gimbal_yaw_joint').value
         pitch_joint = self.declare_parameter('pitch_joint', 'gimbal_pitch_joint').value
+        lidar_follows_pitch = self.declare_parameter('lidar_follows_pitch', True).value
         gimbal_timeout = self.declare_parameter('gimbal_timeout', 0.3).value
         self.joint_tracker = None
         if self.require_gimbal_state:
@@ -55,7 +56,8 @@ class MotionGate(Node):
                 'gimbal_joint_state_topic', 'gimbal_joint_state').value
             valid_topic = self.declare_parameter(
                 'gimbal_state_valid_topic', 'gimbal_state_valid').value
-            self.joint_tracker = JointStateTracker(yaw_joint, pitch_joint, gimbal_timeout)
+            self.joint_tracker = JointStateTracker(
+                yaw_joint, pitch_joint if lidar_follows_pitch else None, gimbal_timeout)
             self.create_subscription(JointState, joint_topic, self.gimbal_joint,
                                      qos_profile_sensor_data)
             self.create_subscription(Bool, valid_topic, self.gimbal_valid, 10)

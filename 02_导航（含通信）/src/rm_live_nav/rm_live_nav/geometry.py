@@ -47,6 +47,7 @@ class Mounting:
     pitch_pivot: object = None
     lidar_translation: object = None
     lidar_rpy: object = None
+    lidar_follows_pitch: bool = True
 
     @property
     def fixed(self):
@@ -56,13 +57,20 @@ class Mounting:
         """Return (translation, rotation) of T_base_lidar for the given joints."""
         if self.fixed:
             return self.translation, rpy_matrix(self.rotation_rpy)
-        if not (math.isfinite(yaw) and math.isfinite(pitch)):
-            raise ValueError('Non-finite gimbal joint angles')
+        if not math.isfinite(yaw):
+            raise ValueError('Non-finite gimbal yaw angle')
         yaw_rotation = rpy_matrix((0., 0., yaw))
-        pitch_rotation = rpy_matrix((0., pitch, 0.))
-        rotation = yaw_rotation @ pitch_rotation @ rpy_matrix(self.lidar_rpy)
-        translation = self.yaw_pivot + yaw_rotation @ (
-            self.pitch_pivot + pitch_rotation @ self.lidar_translation)
+        if self.lidar_follows_pitch:
+            if not math.isfinite(pitch):
+                raise ValueError('Non-finite gimbal pitch angle')
+            pitch_rotation = rpy_matrix((0., pitch, 0.))
+            rotation = yaw_rotation @ pitch_rotation @ rpy_matrix(self.lidar_rpy)
+            translation = self.yaw_pivot + yaw_rotation @ (
+                self.pitch_pivot + pitch_rotation @ self.lidar_translation)
+        else:
+            # Radar is mounted on the yaw side only: pitch does not move it.
+            rotation = yaw_rotation @ rpy_matrix(self.lidar_rpy)
+            translation = self.yaw_pivot + yaw_rotation @ self.lidar_translation
         return translation, rotation
 
 
@@ -102,18 +110,28 @@ def validate_mounting(config):
     if not isinstance(gimbal, dict) or gimbal.get('configured') is not True:
         raise ValueError('Confirm measured gimbal pivots and lidar mount; set gimbal.configured true')
     yaw_joint = gimbal.get('yaw_joint')
+    if not isinstance(yaw_joint, str) or not yaw_joint.strip():
+        raise ValueError('gimbal.yaw_joint must be nonempty')
+    lidar_follows_pitch = gimbal.get('lidar_follows_pitch', True)
+    if not isinstance(lidar_follows_pitch, bool):
+        raise ValueError('gimbal.lidar_follows_pitch must be true (yaw+pitch) or false (yaw only)')
     pitch_joint = gimbal.get('pitch_joint')
-    if not isinstance(yaw_joint, str) or not isinstance(pitch_joint, str) or \
-            not yaw_joint.strip() or not pitch_joint.strip() or yaw_joint == pitch_joint:
-        raise ValueError('gimbal.yaw_joint and gimbal.pitch_joint must be nonempty and distinct')
+    pitch_pivot = None
+    if lidar_follows_pitch:
+        if not isinstance(pitch_joint, str) or not pitch_joint.strip() or pitch_joint == yaw_joint:
+            raise ValueError('gimbal.yaw_joint and gimbal.pitch_joint must be nonempty and distinct')
+        pitch_pivot = _finite_vector(gimbal.get('pitch_pivot_m'), 'gimbal.pitch_pivot_m')
+    else:
+        pitch_joint = None
     return Mounting(
         'dynamic', footprint,
         yaw_joint=yaw_joint,
         pitch_joint=pitch_joint,
         yaw_pivot=_finite_vector(gimbal.get('yaw_pivot_m'), 'gimbal.yaw_pivot_m'),
-        pitch_pivot=_finite_vector(gimbal.get('pitch_pivot_m'), 'gimbal.pitch_pivot_m'),
+        pitch_pivot=pitch_pivot,
         lidar_translation=_finite_vector(gimbal.get('lidar_translation_m'), 'gimbal.lidar_translation_m'),
-        lidar_rpy=_finite_vector(gimbal.get('lidar_rotation_rpy_rad'), 'gimbal.lidar_rotation_rpy_rad'))
+        lidar_rpy=_finite_vector(gimbal.get('lidar_rotation_rpy_rad'), 'gimbal.lidar_rotation_rpy_rad'),
+        lidar_follows_pitch=lidar_follows_pitch)
 
 
 class JointHistory:

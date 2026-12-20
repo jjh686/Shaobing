@@ -81,7 +81,8 @@ def main():
                 if value in ('false', 'no', 'off', '0'):
                     print('[x] %s 当前是 fixed_gimbal: false（雷达随云台转动）。\n'
                           '    三点法只求固定安装 T_base_lidar，不能用于动态云台外参；\n'
-                          '    请改用动态模式的 gimbal 字段并实测各枢轴/雷达相对位姿。' % YAML,
+                          '    请改用动态模式的 gimbal 字段并实测对应的枢轴/雷达相对位姿\n'
+                          '    （本车只随 yaw 时测 yaw_pivot_m、lidar_translation_m、lidar_rotation_rpy_rad）。' % YAML,
                           file=sys.stderr)
                     return 2
     scale = 1.0 if args.m else 0.001

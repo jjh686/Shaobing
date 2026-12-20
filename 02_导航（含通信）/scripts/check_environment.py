@@ -117,13 +117,25 @@ def main():
                 errors.append('Chassis lidar mounting unconfirmed')
             if gimbal.get('configured') is not True:
                 errors.append('Gimbal lidar mounting unconfirmed')
-            for field in ('yaw_pivot_m', 'pitch_pivot_m',
-                          'lidar_translation_m', 'lidar_rotation_rpy_rad'):
+            lidar_follows_pitch = gimbal.get('lidar_follows_pitch', True)
+            if not isinstance(lidar_follows_pitch, bool):
+                errors.append('Gimbal lidar lidar_follows_pitch must be true or false')
+                lidar_follows_pitch = True
+            fields = ['yaw_pivot_m', 'lidar_translation_m', 'lidar_rotation_rpy_rad']
+            if lidar_follows_pitch:
+                fields.insert(1, 'pitch_pivot_m')
+            for field in fields:
                 values = gimbal.get(field) or []
                 if len(values) != 3 or any(value is None for value in values):
                     errors.append('Gimbal lidar ' + field + ' incomplete')
-            report['configuration']['gimbal_joint_names'] = [
-                gimbal.get('yaw_joint'), gimbal.get('pitch_joint')]
+            if not gimbal.get('yaw_joint'):
+                errors.append('Gimbal lidar yaw_joint missing')
+            if lidar_follows_pitch and not gimbal.get('pitch_joint'):
+                errors.append('Gimbal lidar pitch_joint missing')
+            report['configuration']['gimbal_joint_names'] = (
+                [gimbal.get('yaw_joint')] +
+                ([gimbal.get('pitch_joint')] if lidar_follows_pitch else []))
+            report['configuration']['lidar_follows_pitch'] = lidar_follows_pitch
             joints_required = True
         report['configuration']['fixed_gimbal'] = bool(fixed)
         report['configuration']['gimbal_joints_required'] = joints_required

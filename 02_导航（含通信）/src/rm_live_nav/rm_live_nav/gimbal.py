@@ -12,8 +12,9 @@ def message_stamp_ns(msg):
 
 class JointStateTracker:
     """Accept fresh, uniquely named, finite gimbal samples and the validity flag."""
-    def __init__(self, yaw_joint, pitch_joint, timeout=0.3, max_hold=0.1, capacity=200):
-        if not yaw_joint or not pitch_joint or yaw_joint == pitch_joint:
+    def __init__(self, yaw_joint, pitch_joint=None, timeout=0.3, max_hold=0.1, capacity=200):
+        if not yaw_joint or (pitch_joint is not None and
+                             (not pitch_joint or yaw_joint == pitch_joint)):
             raise ValueError('Gimbal joint names must be nonempty and distinct')
         self.yaw_joint = yaw_joint
         self.pitch_joint = pitch_joint
@@ -39,14 +40,24 @@ class JointStateTracker:
         if age < -0.05 or age > self.timeout:
             return False
         names = list(msg.name)
-        if names.count(self.yaw_joint) != 1 or names.count(self.pitch_joint) != 1:
+        if names.count(self.yaw_joint) != 1:
             return False
         yaw_index = names.index(self.yaw_joint)
-        pitch_index = names.index(self.pitch_joint)
-        if yaw_index >= len(msg.position) or pitch_index >= len(msg.position):
+        if yaw_index >= len(msg.position):
             return False
-        yaw, pitch = float(msg.position[yaw_index]), float(msg.position[pitch_index])
-        if not (math.isfinite(yaw) and math.isfinite(pitch)):
+        yaw = float(msg.position[yaw_index])
+        if self.pitch_joint is None:
+            pitch = 0.0
+        else:
+            if names.count(self.pitch_joint) != 1:
+                return False
+            pitch_index = names.index(self.pitch_joint)
+            if pitch_index >= len(msg.position):
+                return False
+            pitch = float(msg.position[pitch_index])
+            if not math.isfinite(pitch):
+                return False
+        if not math.isfinite(yaw):
             return False
         if self.history.last_stamp is not None:
             if stamp == self.history.last_stamp:
