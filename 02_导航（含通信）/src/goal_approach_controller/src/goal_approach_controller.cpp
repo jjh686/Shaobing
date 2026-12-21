@@ -89,6 +89,10 @@ public:
     if (direct_approach_distance_ > approach_distance_) {
       throw std::invalid_argument("direct_approach_distance must not exceed approach_distance");
     }
+    // The pluginlib deleter holds a reference to the ClassLoader, so destroy
+    // the inner controller before replacing or destroying the loader.
+    inner_controller_.reset();
+    loader_.reset();
     loader_ = std::make_unique<pluginlib::ClassLoader<nav2_core::Controller>>(
       "nav2_core", "nav2_core::Controller");
     inner_controller_ = loader_->createUniqueInstance(inner_plugin_type);
@@ -180,8 +184,10 @@ public:
   }
 
 private:
-  std::unique_ptr<nav2_core::Controller> inner_controller_;
+  // Declared first so reverse destruction order destroys the plugin instance
+  // while its class loader is still alive.
   std::unique_ptr<pluginlib::ClassLoader<nav2_core::Controller>> loader_;
+  pluginlib::UniquePtr<nav2_core::Controller> inner_controller_;
   rclcpp::Logger logger_{rclcpp::get_logger("goal_approach_controller")};
   std::string name_;
   geometry_msgs::msg::PoseStamped goal_;

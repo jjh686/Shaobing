@@ -7,9 +7,7 @@
         "ozone"
     ],
     "emberprobe.sampleFrequencyHz": 50,
-    "emberprobe.backend": "near-dap",
     "emberprobe.probeRsChip": "STM32F407IG",
-    "emberprobe.nearDap.mode": "sle",
-    "emberprobe.nearDap.port": "COM11",
-
+    "emberprobe.cmsisDapQuirk": "enable",
+    "emberprobe.adapterSpeedKhz": 100
 }
