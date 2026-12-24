@@ -348,7 +348,9 @@ void GimbalGetState(GimbalState *out)
     *out=state;
     uint32_t now=HAL_GetTick();
     out->pose_valid=out->pose_valid && (uint32_t)(now-out->tick)<=GIMBAL_INS_TIMEOUT_MS;
-    out->driver_fault=(yaw_motor && yaw_motor->fault_latched) || (pitch_motor && pitch_motor->fault_latched);
+    out->yaw_fault=(yaw_motor && yaw_motor->fault_latched) ? 1u : 0u;
+    out->pitch_fault=(pitch_motor && pitch_motor->fault_latched) ? 1u : 0u;
+    out->driver_fault=out->yaw_fault || out->pitch_fault;
     uint8_t yaw_fresh=MotorFresh(yaw_motor,now) ? 1u : 0u;
     uint8_t pitch_fresh=PitchMotorFresh(pitch_motor,now) ? 1u : 0u;
     out->yaw_ready=yaw_fresh;

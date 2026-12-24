@@ -383,6 +383,7 @@ void ChassisLinkUpdate(void)
         joint_ms = now;
         GimbalState gimbal;
         GimbalGetState(&gimbal);
+        now = HAL_GetTick();
         rm_gimbal_t g = {0};
         g.route = 2;
         g.uptime_ms = now;
@@ -391,7 +392,7 @@ void ChassisLinkUpdate(void)
         g.session = gateway.gate.command.session;
         g.sequence = gateway.gate.command.sequence;
         const uint8_t yaw_valid = (uint8_t)(
-            NAV_JOINT_CALIBRATED && gimbal.yaw_ready && !gimbal.driver_fault &&
+            NAV_JOINT_CALIBRATED && gimbal.yaw_ready && !gimbal.yaw_fault &&
             (uint32_t)(now - gimbal.yaw_feedback_tick) <= 500u);
         if (yaw_valid)
         {
@@ -405,7 +406,7 @@ void ChassisLinkUpdate(void)
             /* Pitch does not move the radar in yaw-only mode; leave the axis
              * unclaimed (zero value/rate) so the PC never uses it. */
         }
-        else if (gimbal.driver_fault)
+        else if (gimbal.yaw_fault)
         {
             g.status = RM_GIMBAL_FAULT;
         }

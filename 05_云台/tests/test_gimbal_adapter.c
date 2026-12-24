@@ -544,6 +544,9 @@ static void HealthStillDisables(void)
     pitch_stub.fault_latched = 1;
     GimbalTask();
     CHECK(yaw_stub.stop_flag == MOTOR_STOP && pitch_stub.stop_flag == MOTOR_STOP);
+    GimbalState split_fault;
+    GimbalGetState(&split_fault);
+    CHECK(split_fault.pitch_fault && !split_fault.yaw_fault && split_fault.driver_fault);
     CHECK(publications > 0 && primask == 0);
 }
 static void FailedPitchInitKeepsYawStopped(void)
