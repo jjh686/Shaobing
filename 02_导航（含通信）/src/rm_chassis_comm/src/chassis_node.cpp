@@ -181,20 +181,28 @@ private:
   }
   void gimbalFeedback(const rm_gimbal_t & value) {
     ++decoded_gimbal_;
-    if(value.route!=route_||value.session!=session_)return;
+    last_gimbal_echo_session_=value.session;
+    last_gimbal_echo_sequence_=value.sequence;
+    last_gimbal_echo_status_=value.status;
+    if(value.route!=route_||value.session!=session_) {++gimbal_route_rejects_;return;}
     const auto & sent=sent_[value.sequence%sent_.size()];
     const auto arrived=Steady::now();
-    if(!sent.valid||sent.sequence!=value.sequence||arrived-sent.at>=std::chrono::milliseconds(100))return;
+    last_gimbal_echo_sent_sequence_=sent.sequence;
+    if(!sent.valid) {++gimbal_sent_rejects_;return;}
+    if(sent.sequence!=value.sequence) {++gimbal_sequence_rejects_;return;}
+    if(arrived-sent.at>=std::chrono::milliseconds(100)) {++gimbal_echo_age_rejects_;return;}
     last_gimbal_status_=value.status;
     const uint16_t required=static_cast<uint16_t>(RM_GIMBAL_YAW_VALID|RM_GIMBAL_CALIBRATED|
       (require_pitch_?RM_GIMBAL_PITCH_VALID:0u));
-    if((value.status&required)!=required || (value.status&RM_GIMBAL_FAULT)) {invalidateGimbal();return;}
+    if((value.status&required)!=required || (value.status&RM_GIMBAL_FAULT)) {
+      ++gimbal_status_rejects_;invalidateGimbal();return;
+    }
     auto mapped=gimbal_clock_.observe(value.uptime_ms,value.command_received_ms,value.sample_ms,
       steadyMs(sent.at),steadyMs(arrived));
-    if(!mapped)return; // Repeated or out-of-order samples cannot renew validity.
+    if(!mapped) {++gimbal_clock_rejects_;return;} // Repeated or out-of-order samples cannot renew validity.
     gimbal_uncertainty_ms_=mapped->uncertainty_ms;
     const auto age=steadyMs(arrived)-mapped->sample_host_ms;
-    if(age<0.0||age>=gimbal_ms_) {invalidateGimbal();return;}
+    if(age<0.0||age>=gimbal_ms_) {++gimbal_age_rejects_;invalidateGimbal();return;}
     gimbal_received_=arrived;
     gimbal_sample_=Time(std::chrono::duration_cast<Steady::duration>(
       std::chrono::duration<double,std::milli>(mapped->sample_host_ms)));
@@ -374,6 +382,17 @@ private:
     add("gimbal_status",std::to_string(last_gimbal_status_));
     add("gimbal_fresh",gimbalFresh(now)?"true":"false");
     add("gimbal_clock_uncertainty_ms",std::to_string(gimbal_uncertainty_ms_));
+    add("gimbal_route_rejects",std::to_string(gimbal_route_rejects_));
+    add("gimbal_sent_rejects",std::to_string(gimbal_sent_rejects_));
+    add("gimbal_sequence_rejects",std::to_string(gimbal_sequence_rejects_));
+    add("gimbal_echo_age_rejects",std::to_string(gimbal_echo_age_rejects_));
+    add("gimbal_status_rejects",std::to_string(gimbal_status_rejects_));
+    add("gimbal_clock_rejects",std::to_string(gimbal_clock_rejects_));
+    add("gimbal_age_rejects",std::to_string(gimbal_age_rejects_));
+    add("last_gimbal_echo_session",std::to_string(last_gimbal_echo_session_));
+    add("last_gimbal_echo_sequence",std::to_string(last_gimbal_echo_sequence_));
+    add("last_gimbal_echo_sent_sequence",std::to_string(last_gimbal_echo_sent_sequence_));
+    add("last_gimbal_echo_status",std::to_string(last_gimbal_echo_status_));
     add("frame_ready",frame_ready_?"true":"false");
     add("feedback_age_ms",feedback_time_?std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now-*feedback_time_).count()):"unknown");
     array.status.push_back(status);diagnostics_->publish(array);
@@ -422,6 +441,10 @@ private:
   bool stamped_commands_=false,require_gimbal_=false,require_frame_=false,require_pitch_=true,frame_ready_=false;
   int64_t enable_stamp_floor_=0,last_command_stamp_=0;
   int gimbal_ms_=60,frame_ms_=100;uint16_t last_gimbal_status_=0;
+  uint64_t gimbal_route_rejects_=0,gimbal_sent_rejects_=0,gimbal_sequence_rejects_=0,
+    gimbal_echo_age_rejects_=0,gimbal_status_rejects_=0,gimbal_clock_rejects_=0,gimbal_age_rejects_=0;
+  uint32_t last_gimbal_echo_session_=0;
+  uint16_t last_gimbal_echo_sequence_=0,last_gimbal_echo_sent_sequence_=0,last_gimbal_echo_status_=0;
   double gimbal_uncertainty_ms_=0;
   std::string yaw_joint_,pitch_joint_;
   GimbalClock gimbal_clock_;
