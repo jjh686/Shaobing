@@ -1,7 +1,7 @@
 {
-  "point_count": 75910,
+  "point_count": 78157,
   "voxel_size_m": 0.1,
-  "registered_frames": 28508,
+  "registered_frames": 32076,
   "cloud_frame": "camera_init",
   "bounds_m": {
     "min": [
@@ -21,7 +21,7 @@
     "width": 256,
     "height": 362,
     "resolution_m": 0.05000000074505806,
-    "known_cells": 28370,
-    "occupied_cells": 2071
+    "known_cells": 28411,
+    "occupied_cells": 2086
   }
 }
