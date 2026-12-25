@@ -9,5 +9,4 @@
     "emberprobe.sampleFrequencyHz": 50,
     "emberprobe.probeRsChip": "STM32F407IG",
     "emberprobe.cmsisDapQuirk": "enable",
-    "emberprobe.adapterSpeedKhz": 100
 }

@@ -43,6 +43,4 @@
         "bsp_log.h": "c"
     },
     "emberprobe.cmsisDapQuirk": "enable",
-    "emberprobe.adapterSpeedKhz": 1000,
-    "emberprobe.sampleFrequencyHz": 30
 }

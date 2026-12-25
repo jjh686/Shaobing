@@ -2,5 +2,4 @@
   "cmake.sourceDirectory": "${workspaceFolder}",
   "cmake.buildDirectory": "${workspaceFolder}/build/chassis",
   "emberprobe.transport": "swd",
-  "emberprobe.adapterSpeedKhz": 100
 }
