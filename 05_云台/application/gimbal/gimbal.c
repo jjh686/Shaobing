@@ -386,7 +386,8 @@ void GimbalInit(void)
     gimbal_pub=PubRegister("gimbal_feed",sizeof(Gimbal_Upload_Data_s));
     gimbal_sub=SubRegister("gimbal_cmd",sizeof(Gimbal_Ctrl_Cmd_s));
     Motor_Init_Config_s c={
-        .can_init_config={.can_handle=&hcan1,.tx_id=1},
+        /* Keep 1 kHz Yaw 0x205 on FIFO1 so CAN1 FIFO0 (depth 3) stays dedicated to 0x338..0x33A. */
+        .can_init_config={.can_handle=&hcan1,.tx_id=1,.rx_fifo_policy=CAN_RX_FIFO_POLICY_FIFO1},
         .controller_param_init_config={
             .angle_PID={.Kp=GIMBAL_YAW_ANGLE_KP,.DeadBand=GIMBAL_YAW_ANGLE_DEADBAND_RAD,
                 .Improve=PID_Trapezoid_Intergral|PID_Integral_Limit|PID_Derivative_On_Measurement,
@@ -413,6 +414,7 @@ void GimbalInit(void)
     c.can_init_config.can_handle=GIMBAL_PITCH_DM_CAN_HANDLE;
     c.can_init_config.tx_id=GIMBAL_PITCH_DM_CAN_ID;
     c.can_init_config.rx_id=GIMBAL_PITCH_DM_MASTER_ID;
+    c.can_init_config.rx_fifo_policy=CAN_RX_FIFO_POLICY_AUTO;
     c.motor_type=MOTOR_TYPE_NONE; /* Dedicated DM transport, never DJI grouping. */
     c.controller_param_init_config.angle_PID.Kp=GIMBAL_PITCH_ANGLE_KP;
     c.controller_param_init_config.angle_PID.DeadBand=0.15f*GIMBAL_RAD_PER_DEG;
