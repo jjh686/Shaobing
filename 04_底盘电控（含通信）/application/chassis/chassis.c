@@ -36,8 +36,19 @@
 #define VT_DECEL_SLEW_APS_PER_S 45000.0f
 #define VX_ACCEL_SLEW_PER_S     36000.0f /* 平移加速斜坡 (≈25500 aps/s 轮速) */
 #define VX_DECEL_SLEW_PER_S     64000.0f /* 平移减速斜坡 (≈45000 aps/s 轮速) */
-#define WZ_ACCEL_SLEW_PER_S      6500.0f /* 旋转加速斜坡 (≈26000 aps/s 轮速) */
-#define WZ_DECEL_SLEW_PER_S     11200.0f /* 旋转减速斜坡 (≈45000 aps/s 轮速) */
+#define WZ_ACCEL_SLEW_PER_S         6500.0f /* 小陀螺旋转加速斜坡 (≈26000 aps/s 轮速) */
+#define WZ_DECEL_SLEW_PER_S        11200.0f /* 小陀螺旋转减速斜坡 (≈45000 aps/s 轮速) */
+/* 跟随云台为位置闭环, 复用小陀螺慢斜坡会引入 0.6~0.8s 滞后并导致追齐过冲甩尾;
+ * 独立使用快斜坡兼顾毛刺滤波与入弯紧跟/出弯不甩尾 */
+#define WZ_FOLLOW_ACCEL_SLEW_PER_S 30000.0f
+#define WZ_FOLLOW_DECEL_SLEW_PER_S 50000.0f
+/* 跟随云台急转时高速平移按需让路 (100W 下给转向留功率与轮速余量, 低速不打折) */
+#define FOLLOW_YIELD_WZ_START        800.0f /* |wz| 低于此不限平移 */
+#define FOLLOW_YIELD_WZ_FULL        2400.0f /* |wz| 达到此(满杆前馈)时平移上限收至 V_CAP_FULL */
+#define FOLLOW_YIELD_ERR_START         6.0f /* |offset_angle| 低于此不限平移 (deg) */
+#define FOLLOW_YIELD_ERR_FULL         20.0f /* |offset_angle| 达到此时平移上限收至 V_CAP_FULL (deg) */
+#define FOLLOW_YIELD_V_MAX         30000.0f /* 满杆直行平移上限 */
+#define FOLLOW_YIELD_V_CAP_FULL    18000.0f /* 满杆急转平移上限 (~60% 满速, 低速完全不受影响) */
 #define VT_MAX_APS              42000.0f /* 单轮最大目标转速 (7000 RPM), 超限时四轮等比例缩放防歪向 */
 /* 控制环周期, 必须与 robot_task.h 里 StartROBOTTASK 的 osDelay 一致 */
 #if defined(CHASSIS_BOARD) && !defined(ONE_BOARD)
@@ -473,9 +484,35 @@ void ChassisTask()
     /* 云台系速度矢量斜坡限加速度 (旋转投影之前执行, 小陀螺稳态直行时零削波、零相位滞后) */
     if (chassis_cmd_recv.chassis_mode != CHASSIS_ZERO_FORCE)
     {
+        float vx_target = chassis_cmd_recv.vx;
+        float vy_target = chassis_cmd_recv.vy;
+
+        /* 跟随云台大角度急转时, 仅对超预算的高速平移按比例封顶让路, 把 100W 功率与轮速余量优先给转向 */
+        if (chassis_cmd_recv.chassis_mode == CHASSIS_FOLLOW_GIMBAL_YAW)
+        {
+            const float abs_wz  = fabsf(chassis_cmd_recv.wz);
+            const float abs_err = fabsf(chassis_cmd_recv.offset_angle);
+            const float t_wz  = (abs_wz  - FOLLOW_YIELD_WZ_START)  / (FOLLOW_YIELD_WZ_FULL  - FOLLOW_YIELD_WZ_START);
+            const float t_err = (abs_err - FOLLOW_YIELD_ERR_START) / (FOLLOW_YIELD_ERR_FULL - FOLLOW_YIELD_ERR_START);
+            float t = (t_wz > t_err) ? t_wz : t_err;
+            if (t < 0.0f) t = 0.0f;
+            if (t > 1.0f) t = 1.0f;
+            if (t > 0.0f)
+            {
+                const float v_cap = FOLLOW_YIELD_V_MAX - t * (FOLLOW_YIELD_V_MAX - FOLLOW_YIELD_V_CAP_FULL);
+                const float v_mag = sqrtf(vx_target * vx_target + vy_target * vy_target);
+                if (v_mag > v_cap && v_mag > 1e-6f)
+                {
+                    const float scale = v_cap / v_mag;
+                    vx_target *= scale;
+                    vy_target *= scale;
+                }
+            }
+        }
+
         /* 1) 平移 (vx, vy) 二维矢量同步斜坡, 保证斜向加减速不拐弯 */
-        const float dvx = chassis_cmd_recv.vx - vx_cmd_slew;
-        const float dvy = chassis_cmd_recv.vy - vy_cmd_slew;
+        const float dvx = vx_target - vx_cmd_slew;
+        const float dvy = vy_target - vy_cmd_slew;
         const float v_dot = vx_cmd_slew * dvx + vy_cmd_slew * dvy;
         const float v_step = ((v_dot < 0.0f) ? VX_DECEL_SLEW_PER_S : VX_ACCEL_SLEW_PER_S) * CHASSIS_LOOP_PERIOD_S;
         const float v_dist = sqrtf(dvx * dvx + dvy * dvy);
@@ -487,13 +524,17 @@ void ChassisTask()
         }
         else
         {
-            vx_cmd_slew = chassis_cmd_recv.vx;
-            vy_cmd_slew = chassis_cmd_recv.vy;
+            vx_cmd_slew = vx_target;
+            vy_cmd_slew = vy_target;
         }
 
-        /* 2) 旋转 wz 一维斜坡 */
+        /* 2) 旋转 wz 一维斜坡 (跟随闭环用快斜坡消滞后/防过冲, 小陀螺保持柔和启停) */
+        const float wz_accel = (chassis_cmd_recv.chassis_mode == CHASSIS_FOLLOW_GIMBAL_YAW)
+                                   ? WZ_FOLLOW_ACCEL_SLEW_PER_S : WZ_ACCEL_SLEW_PER_S;
+        const float wz_decel = (chassis_cmd_recv.chassis_mode == CHASSIS_FOLLOW_GIMBAL_YAW)
+                                   ? WZ_FOLLOW_DECEL_SLEW_PER_S : WZ_DECEL_SLEW_PER_S;
         const float dwz = chassis_cmd_recv.wz - wz_cmd_slew;
-        const float w_step = ((wz_cmd_slew * dwz < 0.0f) ? WZ_DECEL_SLEW_PER_S : WZ_ACCEL_SLEW_PER_S) * CHASSIS_LOOP_PERIOD_S;
+        const float w_step = ((wz_cmd_slew * dwz < 0.0f) ? wz_decel : wz_accel) * CHASSIS_LOOP_PERIOD_S;
         if (fabsf(dwz) > w_step)
             wz_cmd_slew += (dwz > 0.0f) ? w_step : -w_step;
         else

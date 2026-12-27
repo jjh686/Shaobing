@@ -239,7 +239,7 @@ class Adapter(Node):
         out.localization_valid = (evidence.localization_valid and
                                   self.evidence_is_recent(out.localization_stamp, evidence, now, 1))
         if (not evidence.objectives_valid or
-                not self.evidence_is_recent(evidence.objectives_stamp, evidence, now, 2)):
+                not self.evidence_is_recent(evidence.objectives_stamp, evidence, now, 3.5)):
             return
         event = self.recent(0x0101, now, 2.0)
         out.objectives_stamp = evidence.objectives_stamp
@@ -249,6 +249,7 @@ class Adapter(Node):
                 # 用裁判事件更新中央区的控制归属；其它 ZONE 与无 0x0101 时照常放行。
                 objective = deepcopy(objective)
                 objective.owner = (1, 2, 3, 0)[event[0][0]]
+                objective.maintain_required = (objective.owner == 2)
                 if self.stamp_ns(event[1]) < self.stamp_ns(out.objectives_stamp):
                     out.objectives_stamp = event[1]
             out.objectives.append(objective)

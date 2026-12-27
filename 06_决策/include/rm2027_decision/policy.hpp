@@ -191,10 +191,10 @@ public:
 
   std::optional<Intent> evaluate_recovery(const State & state)
   {
-    // 终局控制度落后时放宽低血撤退阈值，防止剩 15~30% 血量白白回补给丢掉翻盘机会。
+    // 终局控制度落后或打平时放宽低血撤退阈值，防止剩 15~30% 血量白白回补给丢掉翻盘机会。
     const double hp_ratio = state.hp / state.max_hp;
     const bool endgame_losing = state.control_fresh &&
-      state.ally_control < state.enemy_control &&
+      state.ally_control <= state.enemy_control &&
       state.stage_remaining_s > 0 &&
       state.stage_remaining_s <= config_.endgame_remaining_s;
     if (endgame_losing) {
