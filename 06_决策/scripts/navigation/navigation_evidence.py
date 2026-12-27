@@ -26,11 +26,11 @@ from rm2027_decision.msg import NavigationEvidence, TacticalObjective
 
 
 POSE_AGE_NS = 750_000_000
-PLAN_AGE_NS = 1_500_000_000
+PLAN_AGE_NS = 3_000_000_000
 PLAN_TIMEOUT_S = 1.0
 CANCEL_GRACE_S = 1.0
 ENDPOINT_TOLERANCE_M = 0.25
-REPLAN_DISTANCE_M = 0.30
+REPLAN_DISTANCE_M = 2.00
 
 
 def xy(pose):

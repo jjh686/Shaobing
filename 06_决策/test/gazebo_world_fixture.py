@@ -64,71 +64,96 @@ def add_visual_cylinder(link, name, pose, radius, length, color):
 
 def mobile_base(spawn_xy):
     x, y = spawn_xy
+    import shutil
+    src_mesh = (
+        Path('/mnt/c/Users/zbh26/Documents/ChatGPT/robomaster/福大至诚rm算法组/RM_11_13')
+        / '06_决策/robot_description/meshes/bb_sentry_visual.stl'
+    )
+    ascii_mesh = Path.home() / '.cache/rm2027_models/bb_sentry_visual.stl'
+    if src_mesh.exists():
+        ascii_mesh.parent.mkdir(parents=True, exist_ok=True)
+        if not ascii_mesh.exists() or ascii_mesh.stat().st_size != src_mesh.stat().st_size:
+            shutil.copy2(src_mesh, ascii_mesh)
+    mesh_uri = f'file://{ascii_mesh}'
+    wheel_x = 0.174
+    wheel_y = 0.192
+    wheel_r = 0.06
+    wheel_w = 0.04
     model = ElementTree.fromstring(f"""
       <model name="offline_base" canonical_link="chassis">
-        <pose>{x} {y} 0.001 0 0 0</pose>
+        <pose>{x} {y} 0.002 0 0 0</pose>
         <link name="chassis">
           <inertial>
-            <pose>-0.025 0 0.085 0 0 0</pose>
-            <mass>2</mass>
-            <inertia><ixx>0.01</ixx><iyy>0.02</iyy><izz>0.03</izz></inertia>
+            <pose>0 0 0.16 0 0 0</pose>
+            <mass>6.0</mass>
+            <inertia><ixx>0.12</ixx><iyy>0.12</iyy><izz>0.18</izz></inertia>
           </inertial>
-        </link>
-        <link name="caster">
-          <pose>-0.14 0 0.035 0 0 0</pose>
-          <inertial>
-            <mass>0.1</mass>
-            <inertia><ixx>0.00005</ixx><iyy>0.00005</iyy><izz>0.00005</izz></inertia>
-          </inertial>
-          <collision name="contact">
-            <geometry><sphere><radius>0.035</radius></sphere></geometry>
-          </collision>
-          <visual name="body">
-            <geometry><sphere><radius>0.035</radius></sphere></geometry>
+          <visual name="bb_sentry_mesh">
+            <pose>0 0 0 0 0 0</pose>
+            <geometry>
+              <mesh>
+                <uri>{mesh_uri}</uri>
+                <scale>1 1 1</scale>
+              </mesh>
+            </geometry>
+            <material>
+              <ambient>0.24 0.30 0.38 1</ambient>
+              <diffuse>0.28 0.36 0.46 1</diffuse>
+              <specular>0.35 0.35 0.40 1</specular>
+            </material>
           </visual>
         </link>
-        <joint name="caster_joint" type="ball"><parent>chassis</parent><child>caster</child></joint>
-        <plugin filename="ignition-gazebo-diff-drive-system" name="gz::sim::systems::DiffDrive">
-          <left_joint>left_wheel_joint</left_joint>
-          <right_joint>right_wheel_joint</right_joint>
-          <wheel_separation>0.28</wheel_separation>
-          <wheel_radius>0.06</wheel_radius>
+        <plugin filename="ignition-gazebo-velocity-control-system" name="gz::sim::systems::VelocityControl">
           <topic>/model/offline_base/cmd_vel</topic>
+        </plugin>
+        <plugin filename="ignition-gazebo-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+          <odom_frame>odom</odom_frame>
+          <robot_base_frame>base_footprint</robot_base_frame>
           <odom_topic>/model/offline_base/odometry</odom_topic>
-          <tf_topic>/model/offline_base/tf</tf_topic>
-          <frame_id>odom</frame_id>
-          <child_frame_id>base_footprint</child_frame_id>
           <odom_publish_frequency>30</odom_publish_frequency>
         </plugin>
       </model>""")
     chassis = model.find("link[@name='chassis']")
-    add_box(chassis, 'body', (-0.025, 0, 0.085), (0.33, 0.24, 0.065), '0.15 0.17 0.21 1')
-    # 烧饼哨兵视觉外壳、装甲板、云台、枪管及 MID-360 雷达 (纯视觉，不影响差速动力学)
-    add_visual_box(chassis, 'shaobing_shell', (0.02, 0.0, 0.13), (0.50, 0.56, 0.14), '0.16 0.18 0.22 1')
-    add_visual_box(chassis, 'armor_front', (0.28, 0.0, 0.13), (0.02, 0.22, 0.10), '0.92 0.16 0.16 1')
-    add_visual_box(chassis, 'armor_back', (-0.24, 0.0, 0.13), (0.02, 0.22, 0.10), '0.92 0.16 0.16 1')
-    add_visual_box(chassis, 'armor_left', (0.02, 0.29, 0.13), (0.22, 0.02, 0.10), '0.92 0.16 0.16 1')
-    add_visual_box(chassis, 'armor_right', (0.02, -0.29, 0.13), (0.22, 0.02, 0.10), '0.92 0.16 0.16 1')
-    add_visual_box(chassis, 'gimbal_yaw_vis', (0.0, 0.08, 0.24), (0.15, 0.14, 0.05), '0.22 0.55 0.85 1')
-    add_visual_box(chassis, 'gimbal_pitch_vis', (0.0, 0.08, 0.29), (0.10, 0.10, 0.07), '0.22 0.55 0.85 1')
-    add_visual_cylinder(chassis, 'barrel_vis', (0.14, 0.08, 0.29, 0.0, 1.5708, 0.0), 0.013, 0.24, '0.10 0.10 0.12 1')
-    add_visual_box(chassis, 'camera_vis', (0.07, 0.08, 0.31), (0.04, 0.05, 0.04), '0.10 0.80 0.55 1')
-    add_visual_cylinder(chassis, 'mid360_vis', (0.06, 0.05, 0.36, 0.0, 0.0, 0.0), 0.035, 0.06, '0.10 0.80 0.55 1')
-    for side, offset in (('left', 0.14), ('right', -0.14)):
-        wheel = f'{side}_wheel'
+    # 圆柱形底盘碰撞体抬离地面 (z_bottom=0.075m)，防止旋转时边角剐蹭高台墙面
+    col = ElementTree.SubElement(chassis, 'collision', name='chassis_body_collision')
+    ElementTree.SubElement(col, 'pose').text = '0 0 0.195 0 0 0'
+    geom = ElementTree.SubElement(col, 'geometry')
+    cyl = ElementTree.SubElement(geom, 'cylinder')
+    ElementTree.SubElement(cyl, 'radius').text = '0.28'
+    ElementTree.SubElement(cyl, 'length').text = '0.24'
+    # 四角红方装甲板高亮点缀 (纯视觉辅助在顶视 Gazebo 中快速识别车体朝向)
+    add_visual_box(chassis, 'armor_front_glow', (0.23, 0.0, 0.16), (0.018, 0.15, 0.06), '0.95 0.18 0.18 1')
+    add_visual_box(chassis, 'armor_rear_glow', (-0.23, 0.0, 0.16), (0.018, 0.15, 0.06), '0.95 0.18 0.18 1')
+    add_visual_box(chassis, 'lidar_accent_glow', (-0.036, 0.120, 0.407), (0.065, 0.065, 0.05), '0.12 0.88 0.56 1')
+    # 4 个对称实体驱动轮 (前左/后左/前右/后右，匹配 bb哨兵改 四轮包络)
+    wheel_specs = (
+        ('front_left_wheel', wheel_x, wheel_y),
+        ('rear_left_wheel', -wheel_x, wheel_y),
+        ('front_right_wheel', wheel_x, -wheel_y),
+        ('rear_right_wheel', -wheel_x, -wheel_y),
+    )
+    for wheel, wx, wy in wheel_specs:
         model.append(ElementTree.fromstring(f"""
           <link name="{wheel}">
-            <pose>0 {offset} 0.06 -1.5707963268 0 0</pose>
+            <pose>{wx} {wy} {wheel_r} -1.5707963268 0 0</pose>
             <inertial>
-              <mass>0.15</mass>
-              <inertia><ixx>0.00015</ixx><iyy>0.00015</iyy><izz>0.00027</izz></inertia>
+              <mass>0.30</mass>
+              <inertia><ixx>0.00030</ixx><iyy>0.00030</iyy><izz>0.00054</izz></inertia>
             </inertial>
             <collision name="contact">
-              <geometry><cylinder><radius>0.06</radius><length>0.035</length></cylinder></geometry>
+              <geometry><cylinder><radius>{wheel_r}</radius><length>{wheel_w}</length></cylinder></geometry>
+              <surface>
+                <friction>
+                  <ode>
+                    <mu>0.02</mu>
+                    <mu2>0.02</mu2>
+                  </ode>
+                </friction>
+              </surface>
             </collision>
             <visual name="tire">
-              <geometry><cylinder><radius>0.06</radius><length>0.035</length></cylinder></geometry>
-              <material><diffuse>0.2 0.2 0.2 1</diffuse></material>
+              <geometry><cylinder><radius>{wheel_r}</radius><length>{wheel_w}</length></cylinder></geometry>
+              <material><diffuse>0.14 0.14 0.16 1</diffuse></material>
             </visual>
           </link>"""))
         model.append(ElementTree.fromstring(f"""

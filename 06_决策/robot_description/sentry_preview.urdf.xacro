@@ -1,8 +1,9 @@
 <?xml version="1.0"?>
 <robot name="rm_sentry_preview" xmlns:xacro="http://www.ros.org/wiki/xacro">
-  <!-- 离线几何预览模型。导航与定位 TF 由仿真或定位节点提供。 -->
+  <!-- 离线几何预览模型 (bb哨兵改 4轮补全版)。导航与定位 TF 由仿真或定位节点提供。 -->
   <xacro:arg name="model_yaml" default="offline_geometry.yaml"/>
   <xacro:property name="model" value="${xacro.load_yaml('$(arg model_yaml)')}"/>
+  <xacro:property name="sentry_mesh_uri" value="file:///home/qingyun/.cache/rm2027_models/bb_sentry_visual.stl"/>
 
   <xacro:macro name="box_link" params="name size mass center color">
     <link name="${name}">
@@ -35,12 +36,30 @@
   </xacro:macro>
 
   <link name="base_footprint"/>
-  <xacro:box_link name="chassis" size="${model.chassis.size_m}"
-                  center="${model.chassis.center_m}" mass="${model.chassis.mass_kg}" color="0.17 0.31 0.45 1"/>
+  <link name="chassis">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${sentry_mesh_uri}" scale="1 1 1"/></geometry>
+      <material name="bb_sentry_slate"><color rgba="0.22 0.28 0.36 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="${model.chassis.center_m[0]} ${model.chassis.center_m[1]} ${model.chassis.center_m[2]}"/>
+      <geometry><box size="${model.chassis.size_m[0]} ${model.chassis.size_m[1]} ${model.chassis.size_m[2]}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="${model.chassis.center_m[0]} ${model.chassis.center_m[1]} ${model.chassis.center_m[2]}"/>
+      <mass value="${model.chassis.mass_kg}"/>
+      <inertia ixx="${model.chassis.mass_kg * (model.chassis.size_m[1]**2 + model.chassis.size_m[2]**2) / 12}"
+               iyy="${model.chassis.mass_kg * (model.chassis.size_m[0]**2 + model.chassis.size_m[2]**2) / 12}"
+               izz="${model.chassis.mass_kg * (model.chassis.size_m[0]**2 + model.chassis.size_m[1]**2) / 12}"
+               ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+  </link>
   <xacro:fixed_mount child="chassis" parent="base_footprint" xyz="${[0, 0, 0]}" rpy="${[0, 0, 0]}"/>
 
+  <!-- 极简透明/参考框架，避免遮挡真实 bb哨兵改 CAD 网格 -->
   <xacro:box_link name="gimbal_yaw" size="${model.yaw_mount.size_m}"
-                  center="${[0, 0, 0]}" mass="${model.yaw_mount.mass_kg}" color="0.36 0.52 0.61 1"/>
+                  center="${[0, 0, 0]}" mass="${model.yaw_mount.mass_kg}" color="0.20 0.55 0.85 0.20"/>
   <joint name="gimbal_yaw_joint" type="continuous">
     <parent link="base_footprint"/>
     <child link="gimbal_yaw"/>
@@ -49,7 +68,7 @@
   </joint>
 
   <xacro:box_link name="gimbal_pitch" size="${model.pitch_mount.size_m}"
-                  center="${[0, 0, 0]}" mass="${model.pitch_mount.mass_kg}" color="0.42 0.59 0.67 1"/>
+                  center="${[0, 0, 0]}" mass="${model.pitch_mount.mass_kg}" color="0.20 0.75 0.65 0.20"/>
   <joint name="gimbal_pitch_joint" type="revolute">
     <parent link="gimbal_yaw"/>
     <child link="gimbal_pitch"/>
@@ -58,7 +77,13 @@
     <limit lower="${model.pitch_mount.limits_rad[0]}" upper="${model.pitch_mount.limits_rad[1]}" effort="1" velocity="1"/>
   </joint>
 
-  <link name="front_mid360"/>
+  <link name="front_mid360">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.032" length="0.048"/></geometry>
+      <material name="lidar_accent"><color rgba="0.10 0.85 0.55 0.75"/></material>
+    </visual>
+  </link>
   <xacro:fixed_mount child="front_mid360" parent="base_footprint" xyz="${model.lidar.xyz_m}" rpy="${model.lidar.rpy_rad}"/>
   <link name="front_camera"/>
   <xacro:fixed_mount child="front_camera" parent="gimbal_pitch" xyz="${model.camera.xyz_m}" rpy="${model.camera.rpy_rad}"/>

@@ -1,20 +1,23 @@
-# 离线示例参数，用于验证车模加载和坐标关系。实车外参另行测量。
+# bb哨兵改 (26联盟赛哨兵总装 - 副本) 离线几何参数（源自 CAD STL 实测，单位 m/rad）
+# 注：实车底盘↔雷达外参仍以 02_导航（含通信）/local/live_mounting.yaml 为准（当前 configured: false）。
 chassis:
-  size_m: [0.52, 0.64, 0.20]
-  center_m: [0.02, 0.14, 0.13]
-  mass_kg: 8.0
+  size_m: [0.529, 0.571, 0.25]
+  center_m: [0.0, 0.0, 0.16]
+  mass_kg: 12.0
 yaw_mount:
-  xyz_m: [0.0, 0.08, 0.24]
-  size_m: [0.15, 0.14, 0.05]
-  mass_kg: 0.6
+  xyz_m: [0.0, 0.0, 0.229]
+  size_m: [0.12, 0.12, 0.04]
+  mass_kg: 0.8
 pitch_mount:
-  xyz_m: [0.0, 0.0, 0.05]
-  size_m: [0.10, 0.10, 0.07]
-  mass_kg: 0.3
+  xyz_m: [0.0, 0.0, 0.15]
+  size_m: [0.10, 0.10, 0.06]
+  mass_kg: 0.4
   limits_rad: [-0.7, 0.7]
 lidar:
-  xyz_m: [0.06, 0.05, 0.36]
+  # CAD MID-360 质心相对 base_footprint（旋转中心地面 z=0）
+  xyz_m: [-0.0361, 0.1196, 0.4071]
   rpy_rad: [0.0, 0.0, 0.0]
 camera:
-  xyz_m: [0.07, 0.0, 0.02]
+  # CAD 工业相机相对 gimbal_pitch (绝对坐标 [0.0862, 0.0035, 0.4331])
+  xyz_m: [0.0862, 0.0035, 0.0541]
   rpy_rad: [0.0, 0.0, 0.0]
