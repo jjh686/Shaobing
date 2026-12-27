@@ -47,7 +47,7 @@
 #define FOLLOW_YIELD_WZ_FULL        2400.0f /* |wz| 达到此(满杆前馈)时平移上限收至 V_CAP_FULL */
 #define FOLLOW_YIELD_ERR_START         6.0f /* |offset_angle| 低于此不限平移 (deg) */
 #define FOLLOW_YIELD_ERR_FULL         20.0f /* |offset_angle| 达到此时平移上限收至 V_CAP_FULL (deg) */
-#define FOLLOW_YIELD_V_MAX         30000.0f /* 满杆直行平移上限 */
+#define FOLLOW_YIELD_V_MAX         36500.0f /* 满杆直行平移上限 (匹配 55.0*660=36300) */
 #define FOLLOW_YIELD_V_CAP_FULL    18000.0f /* 满杆急转平移上限 (~60% 满速, 低速完全不受影响) */
 #define VT_MAX_APS              42000.0f /* 单轮最大目标转速 (7000 RPM), 超限时四轮等比例缩放防歪向 */
 /* 控制环周期, 必须与 robot_task.h 里 StartROBOTTASK 的 osDelay 一致 */
