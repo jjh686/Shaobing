@@ -29,6 +29,14 @@ Visualization Manager:
         Durability Policy: Transient Local
       Size (m): 0.03
       Color Transformer: AxisColor
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Live cloud
+      Enabled: true
+      Topic:
+        Value: /live/cloud
+        Reliability Policy: Best Effort
+      Size (m): 0.03
+      Color Transformer: AxisColor
     - Class: rviz_default_plugins/LaserScan
       Name: Live obstacles
       Enabled: true
@@ -56,8 +64,16 @@ Visualization Manager:
     - Class: waypoint_editor/WaypointEditorTool
   Views:
     Current:
-      Class: rviz_default_plugins/TopDownOrtho
-      Scale: 45
+      Class: rviz_default_plugins/Orbit
+      Distance: 6.5
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.2
+      Name: Current View
+      Pitch: 0.65
+      Target Frame: <Fixed Frame>
+      Yaw: 3.9
 Window Geometry:
   Width: 1280
   Height: 800

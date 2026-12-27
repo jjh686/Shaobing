@@ -159,7 +159,8 @@ def setup(context):
                               'require_frame_ready': True,
                               'require_gimbal_state': dynamic_gimbal,
                               'require_pitch_joint': dynamic_gimbal and mounting.lidar_follows_pitch,
-                              'gimbal_state_timeout_ms': 150}],
+                              'gimbal_state_timeout_ms': 150,
+                              'sp_proxy_enabled': value('sp_proxy_enabled').lower() == 'true'}],
                  remappings=[('cmd_vel_stamped', 'live/cmd_vel'), ('cmd_vel', 'unused_cmd_vel')]),
             Node(package='rm_live_nav', executable='motion_gate', output='screen',
                  parameters=[{'stop_radius': radius, 'goal_owner': goal_owner,
@@ -217,7 +218,8 @@ def generate_launch_description():
     defaults = {'navigation': 'false', 'connect': 'false', 'start_lidar': 'true',
                 'serial_port': '/dev/unused', 'host_ip': '192.168.1.50', 'lidar_ip': '192.168.1.106',
                 'rviz': 'false', 'keepout_map': '', 'waypoint_file': '',
-                'max_linear_speed': '', 'max_angular_speed': '', 'waypoint_editor_bridge': 'true'}
+                'max_linear_speed': '', 'max_angular_speed': '', 'waypoint_editor_bridge': 'true',
+                'sp_proxy_enabled': 'false'}
     return LaunchDescription([DeclareLaunchArgument(key, default_value=value) for key, value in defaults.items()]+[
         DeclareLaunchArgument(key) for key in ('source_root', 'runtime', 'mounting_config', 'output_dir')]+[
         DeclareLaunchArgument('goal_owner', default_value='exploration', choices=['exploration', 'decision']),

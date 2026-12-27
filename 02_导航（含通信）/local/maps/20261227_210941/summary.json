@@ -1,0 +1,27 @@
+{
+  "point_count": 73121,
+  "voxel_size_m": 0.1,
+  "registered_frames": 6659,
+  "cloud_frame": "camera_init",
+  "bounds_m": {
+    "min": [
+      -11.070935249328613,
+      -8.220155715942383,
+      -2.1328518390655518
+    ],
+    "max": [
+      18.938182830810547,
+      16.706186294555664,
+      3.921323299407959
+    ]
+  },
+  "voxel_limit_reached": false,
+  "occupancy_grid_saved": true,
+  "grid": {
+    "width": 405,
+    "height": 302,
+    "resolution_m": 0.05000000074505806,
+    "known_cells": 25952,
+    "occupied_cells": 1693
+  }
+}

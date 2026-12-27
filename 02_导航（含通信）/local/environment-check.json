@@ -1,15 +1,5 @@
 {
-  "software_errors": [
-    "Missing runtime dependency: pb2025_sentry_nav",
-    "Missing runtime dependency: terrain_analysis",
-    "Missing runtime dependency: terrain_analysis_ext",
-    "Missing runtime dependency: small_gicp_relocalization",
-    "Missing runtime dependency: pb2025_nav_bringup",
-    "Missing runtime dependency: goal_approach_controller",
-    "Missing runtime dependency: waypoint_editor",
-    "\"package 'small_gicp_relocalization' not found, searching: ['/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation', '/home/wangjiaming/.cache/rm_sentry_nav/install/rm_live_nav', '/home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm', '/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan', '/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins', '/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface', '/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool', '/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform', '/home/wangjiaming/.cache/rm_lidar_link_test/install/livox_ros_driver2', '/opt/ros/humble']\"",
-    "Wrong package overlay: pb2025_nav_bringup=missing ROS package"
-  ],
+  "software_errors": [],
   "packages": {
     "rclcpp": "/opt/ros/humble",
     "rclcpp_lifecycle": "/opt/ros/humble",
@@ -32,14 +22,14 @@
     "nav2_common": "/opt/ros/humble",
     "nav2_rviz_plugins": "/opt/ros/humble",
     "pb_nav2_plugins": "/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins",
-    "pb2025_sentry_nav": "missing ROS package",
+    "pb2025_sentry_nav": "/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_sentry_nav",
     "pb_teleop_twist_joy": "/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy",
     "livox_ros_driver2": "/home/wangjiaming/.cache/rm_lidar_link_test/install/livox_ros_driver2",
     "point_lio": "/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio",
-    "terrain_analysis": "missing ROS package",
-    "terrain_analysis_ext": "missing ROS package",
+    "terrain_analysis": "/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis",
+    "terrain_analysis_ext": "/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis_ext",
     "pb_omni_pid_pursuit_controller": "/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller",
-    "small_gicp_relocalization": "missing ROS package",
+    "small_gicp_relocalization": "/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization",
     "pointcloud_to_laserscan": "/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan",
     "slam_toolbox": "/opt/ros/humble",
     "rviz2": "/opt/ros/humble",
@@ -72,17 +62,17 @@
     "diagnostic_msgs": "/opt/ros/humble",
     "tf2_msgs": "/opt/ros/humble",
     "ament_index_python": "/opt/ros/humble",
-    "pb2025_nav_bringup": "missing ROS package",
+    "pb2025_nav_bringup": "/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_nav_bringup",
     "lifecycle_msgs": "/opt/ros/humble",
     "tf2_ros_py": "/opt/ros/humble",
-    "goal_approach_controller": "missing ROS package",
+    "goal_approach_controller": "/home/wangjiaming/.cache/rm_sentry_nav/install/goal_approach_controller",
     "nav2_controller": "/opt/ros/humble",
     "nav2_regulated_pure_pursuit_controller": "/opt/ros/humble",
     "nav2_planner": "/opt/ros/humble",
     "nav2_navfn_planner": "/opt/ros/humble",
     "nav2_mppi_controller": "/opt/ros/humble",
     "nav2_smac_planner": "/opt/ros/humble",
-    "waypoint_editor": "missing ROS package",
+    "waypoint_editor": "/home/wangjiaming/.cache/rm_sentry_nav/install/waypoint_editor",
     "nav2_bt_navigator": "/opt/ros/humble",
     "nav2_lifecycle_manager": "/opt/ros/humble",
     "rm_chassis_comm": "/home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm",
@@ -104,7 +94,7 @@
     "rm_chassis_comm/sentry_frame_bridge": "OK",
     "livox_ros_driver2/livox_ros_driver2_node": "OK",
     "point_lio/pointlio_mapping": "OK",
-    "small_gicp_relocalization/small_gicp_relocalization_node": "\"package 'small_gicp_relocalization' not found, searching: ['/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation', '/home/wangjiaming/.cache/rm_sentry_nav/install/rm_live_nav', '/home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm', '/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan', '/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins', '/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface', '/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool', '/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform', '/home/wangjiaming/.cache/rm_lidar_link_test/install/livox_ros_driver2', '/opt/ros/humble']\"",
+    "small_gicp_relocalization/small_gicp_relocalization_node": "OK",
     "slam_toolbox/sync_slam_toolbox_node": "OK",
     "nav2_map_server/map_server": "OK",
     "rviz2/rviz2": "OK"
@@ -124,7 +114,7 @@
     "gimbal_joints_required": true,
     "body_frame": "base_footprint"
   },
-  "network": "enp89s0          UP",
+  "network": "enp89s0          UP             192.168.1.50/24",
   "usb_devices": [
     {
       "path": "/dev/serial/by-id/usb-YueLuEmbedded_Vision_Comm_port_315D324A3034-if00",
@@ -132,6 +122,6 @@
       "debugger": false
     }
   ],
-  "software_ready": false,
+  "software_ready": true,
   "note": "Read-only inventory. USB candidates are not proof of the new protocol; no physical port opened."
 }

@@ -109,8 +109,7 @@ class GeometryTests(unittest.TestCase):
 
     def test_tilted_lidar_and_imu_lever_arm_recover_chassis_pose(self):
         mount = validate_mounting(mounting())
-        translation, rpy = mount.base_lidar()
-        base_lidar = rpy_matrix(rpy)
+        translation, base_lidar = mount.base_lidar()
         imu_lidar_t = np.array([-.011, -.02329, .04412])
         imu_lidar_r = rpy_matrix([.1, -.2, .3])
         actual_base_r = rpy_matrix([0., 0., .7])
