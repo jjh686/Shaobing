@@ -8,7 +8,7 @@ serial:
   require_gimbal_state: true
   require_frame_ready: true
   sp_proxy_enabled: true
-  gimbal_state_timeout_ms: 60
+  gimbal_state_timeout_ms: 150
   frame_ready_timeout_ms: 100
   yaw_joint_name: gimbal_yaw_joint
   pitch_joint_name: gimbal_pitch_joint

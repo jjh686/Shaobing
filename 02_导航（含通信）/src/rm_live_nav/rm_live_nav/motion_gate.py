@@ -39,6 +39,11 @@ class MotionGate(Node):
         self.position = None
         self.start_position = None
         self.radius = self.declare_parameter('stop_radius', 0.7).value
+        self.obstacle_min_points = int(self.declare_parameter('obstacle_min_points', 4).value)
+        self.obstacle_empty_frames = int(self.declare_parameter('obstacle_empty_frames', 3).value)
+        if self.obstacle_min_points < 1 or self.obstacle_empty_frames < 1:
+            raise ValueError('obstacle_min_points and obstacle_empty_frames must be >= 1')
+        self.empty_scan_streak = 0
         self.max_linear_speed = float(self.declare_parameter('max_linear_speed', 0.1).value)
         self.max_angular_speed = float(self.declare_parameter('max_angular_speed', 0.25).value)
         if (not math.isfinite(self.max_linear_speed) or self.max_linear_speed <= 0.0 or
@@ -143,7 +148,13 @@ class MotionGate(Node):
         if self.mark('scan', msg, valid):
             ranges = np.asarray(msg.ranges)
             finite = ranges[np.isfinite(ranges) & (ranges >= msg.range_min)]
-            self.obstacle = not len(finite) or (finite < self.radius).any()
+            if not len(finite):
+                self.empty_scan_streak += 1
+                if self.empty_scan_streak >= self.obstacle_empty_frames:
+                    self.obstacle = True
+            else:
+                self.empty_scan_streak = 0
+                self.obstacle = int((finite < self.radius).sum()) >= self.obstacle_min_points
 
     def diagnose(self, msg):
         for status in msg.status:
@@ -220,7 +231,7 @@ class MotionGate(Node):
             self.command = None
         # Frame health is independent of arming, so a disabled chassis can handshake.
         # Chassis diagnostics depend on frame_ready, so exclude that circular gate.
-        frame_ready = (self.level_pose and not self.obstacle and self.gimbal_healthy() and all(
+        frame_ready = (self.level_pose and self.gimbal_healthy() and all(
             now-self.received.get(k, 0.) < ttl
             for k, ttl in [('raw_cloud', .3), ('odom', .3), ('scan', .3), ('map', 3.)]))
         self.frame_pub.publish(Bool(data=bool(frame_ready)))

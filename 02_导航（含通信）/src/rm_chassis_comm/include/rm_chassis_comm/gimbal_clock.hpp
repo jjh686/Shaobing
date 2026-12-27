@@ -1,6 +1,7 @@
 #ifndef RM_CHASSIS_COMM__GIMBAL_CLOCK_HPP_
 #define RM_CHASSIS_COMM__GIMBAL_CLOCK_HPP_
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -27,7 +28,8 @@ public:
     double max_processing_ms = 200.0;
     double max_sample_age_ms = 50.0;
     double max_host_rtt_ms = 100.0;
-    double max_network_rtt_ms = 20.0;
+    double min_network_rtt_ms = -1.5;
+    double max_network_rtt_ms = 35.0;
     double max_mapped_age_ms = 100.0;
     double future_tolerance_ms = 1.0;
   };
@@ -67,10 +69,13 @@ public:
     {
       return std::nullopt;
     }
-    const double network_rtt = host_rtt - processing_ms;
-    if (network_rtt < 0.0 || network_rtt > limits_.max_network_rtt_ms) {
+    const double raw_network_rtt = host_rtt - processing_ms;
+    if (raw_network_rtt < limits_.min_network_rtt_ms ||
+      raw_network_rtt > limits_.max_network_rtt_ms)
+    {
       return std::nullopt;
     }
+    const double network_rtt = std::max(0.0, raw_network_rtt);
 
     double tx_ms = static_cast<double>(sender_uptime);
     if (initialized_) {

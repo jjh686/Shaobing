@@ -50,12 +50,12 @@ public:
     stamped_commands_=fixed<bool>("use_stamped_commands",false);
     require_gimbal_=fixed<bool>("require_gimbal_state",false);
     require_frame_=fixed<bool>("require_frame_ready",false);
-    gimbal_ms_=fixed<int>("gimbal_state_timeout_ms",60);
+    gimbal_ms_=fixed<int>("gimbal_state_timeout_ms",150);
     frame_ms_=fixed<int>("frame_ready_timeout_ms",100);
     yaw_joint_=fixed<std::string>("yaw_joint_name","gimbal_yaw_joint");
     pitch_joint_=fixed<std::string>("pitch_joint_name","gimbal_pitch_joint");
     require_pitch_=fixed<bool>("require_pitch_joint",true);
-    if(gimbal_ms_<20||gimbal_ms_>100||frame_ms_<20||frame_ms_>200||
+    if(gimbal_ms_<20||gimbal_ms_>250||frame_ms_<20||frame_ms_>200||
        yaw_joint_.empty()||(require_pitch_&&(pitch_joint_.empty()||yaw_joint_==pitch_joint_))||
        ((require_gimbal_||require_frame_)&&route_!=2))throw std::invalid_argument("Invalid gimbal state gate");
     if((route_!=1&&route_!=2)||hz_<10||hz_>100||command_ms_<20||command_ms_>250||
@@ -416,7 +416,9 @@ private:
     }
     flush(time);
     if(time>=next_chassis_) {
-      next_chassis_=time+std::chrono::microseconds(1000000/hz_);
+      const auto period=std::chrono::microseconds(1000000/hz_);
+      if(next_chassis_==Time{} || time-next_chassis_>period*2) next_chassis_=time+period;
+      else next_chassis_+=period;
       latest_chassis_=makeCommand(time,&latest_expiry_);chassis_pending_=true;
       std_msgs::msg::UInt8MultiArray msg;msg.data.assign(latest_chassis_.begin(),latest_chassis_.end());preview_->publish(msg);
     }

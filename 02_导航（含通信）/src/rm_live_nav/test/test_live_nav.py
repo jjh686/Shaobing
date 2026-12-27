@@ -363,6 +363,25 @@ class GateTests(unittest.TestCase):
         self.gate.tick()
         self.assertFalse(self.gate.armed)
 
+    def test_isolated_scan_noise_ignored_and_obstacle_keeps_frame_ready(self):
+        frames = []
+        self.gate.frame_pub = SimpleNamespace(publish=frames.append)
+        self.arm()
+        noise = LaserScan()
+        noise.header.stamp, noise.header.frame_id = self.gate.get_clock().now().to_msg(), 'base_footprint'
+        noise.range_min, noise.ranges = .1, [2.0]*718 + [0.55, 0.56]
+        self.gate.scan(noise)
+        self.gate.tick()
+        self.assertTrue(self.gate.armed)
+        self.assertTrue(frames[-1].data)
+        obstacle = LaserScan()
+        obstacle.header.stamp, obstacle.header.frame_id = self.gate.get_clock().now().to_msg(), 'base_footprint'
+        obstacle.range_min, obstacle.ranges = .1, [2.0]*716 + [0.55]*4
+        self.gate.scan(obstacle)
+        self.gate.tick()
+        self.assertFalse(self.gate.armed)
+        self.assertTrue(frames[-1].data)
+
     def test_timestamp_replay_cannot_refresh_sensor_watchdog(self):
         self.arm()
         replay = PointCloud2()

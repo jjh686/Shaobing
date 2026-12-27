@@ -1,27 +1,27 @@
 {
-  "point_count": 41066,
+  "point_count": 49555,
   "voxel_size_m": 0.1,
-  "registered_frames": 33146,
+  "registered_frames": 49586,
   "cloud_frame": "camera_init",
   "bounds_m": {
     "min": [
-      -29.968599319458008,
-      -5.611835479736328,
-      -1.0046495199203491
+      -30.032329559326172,
+      -7.340599060058594,
+      -1.2952139377593994
     ],
     "max": [
       15.633201599121094,
-      21.563825607299805,
-      10.714560508728027
+      21.59551239013672,
+      10.785429000854492
     ]
   },
   "voxel_limit_reached": false,
   "occupancy_grid_saved": true,
   "grid": {
     "width": 204,
-    "height": 214,
+    "height": 232,
     "resolution_m": 0.05000000074505806,
-    "known_cells": 22273,
-    "occupied_cells": 1460
+    "known_cells": 24064,
+    "occupied_cells": 1651
   }
 }

@@ -81,7 +81,7 @@ def setup(context):
         Node(package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
              name='live_scan', output='screen', parameters=[{
                  'target_frame': base, 'transform_tolerance': 0.1,
-                 'min_height': 0.08 if nav else -0.30, 'max_height': 1.5,
+                 'min_height': 0.14 if nav else -0.30, 'max_height': 1.5,
                  'min_intensity': 0., 'max_intensity': 255., 'angle_min': -math.pi,
                  'angle_max': math.pi, 'angle_increment': math.pi/360.,
                  'scan_time': .05, 'range_min': .1, 'range_max': 10., 'use_inf': True}],
@@ -158,7 +158,8 @@ def setup(context):
                               'frame_id': 'base_footprint', 'use_stamped_commands': True,
                               'require_frame_ready': True,
                               'require_gimbal_state': dynamic_gimbal,
-                              'require_pitch_joint': dynamic_gimbal and mounting.lidar_follows_pitch}],
+                              'require_pitch_joint': dynamic_gimbal and mounting.lidar_follows_pitch,
+                              'gimbal_state_timeout_ms': 150}],
                  remappings=[('cmd_vel_stamped', 'live/cmd_vel'), ('cmd_vel', 'unused_cmd_vel')]),
             Node(package='rm_live_nav', executable='motion_gate', output='screen',
                  parameters=[{'stop_radius': radius, 'goal_owner': goal_owner,

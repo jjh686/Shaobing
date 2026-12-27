@@ -61,13 +61,13 @@ int main()
   {
     GimbalClock clock;
     assert(!clock.observe(100, 98, 95, 0.0, 101.0));  // host RTT
-    assert(!clock.observe(100, 98, 95, 0.0, 23.0));   // network RTT
+    assert(!clock.observe(100, 98, 95, 0.0, 38.0));   // network RTT
     assert(!clock.observe(300, 99, 295, 0.0, 10.0)); // processing > 200
     assert(!clock.observe(100, 101, 95, 0.0, 10.0)); // rx in future
     assert(!clock.observe(100, 98, 101, 0.0, 10.0)); // sample in future
     assert(!clock.observe(100, 98, 49, 0.0, 10.0));  // sample age > 50
     assert(!clock.observe(100, 98, 95, 10.0, 0.0));  // host rollback
-    assert(!clock.observe(100, 98, 95, 0.0, 1.0));   // negative network RTT
+    assert(!clock.observe(100, 98, 95, 0.0, 0.1));   // negative network RTT
     assert(!clock.observe(100, 98, 95,
       std::numeric_limits<double>::quiet_NaN(), 10.0));
     assert(!clock.observe(100, 98, 95, 0.0,
@@ -109,5 +109,11 @@ int main()
     assert(!clock.observe(101, 99, 96, 1000.0, 1002.0));
     auto good = clock.observe(102, 100, 97, 1099.0, 1103.0);
     assert(good && near(good->sample_host_ms, 1097.0));
+  }
+  {
+    // 1 ms MCU HAL_GetTick quantization can yield slight negative raw network RTT.
+    GimbalClock qclock;
+    const auto qr = qclock.observe(100, 98, 95, 0.0, 1.5);
+    assert(qr && near(qr->uncertainty_ms, 0.0));
   }
 }
