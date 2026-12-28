@@ -34,7 +34,7 @@
  * 换算: 全向轮 OMNI_KX/KY ≈ 0.707, OMNI_KW ≈ 4.023 -> 等效轮速斜坡仍为 26000 / 45000 aps/s */
 #define VT_ACCEL_SLEW_APS_PER_S 26000.0f
 #define VT_DECEL_SLEW_APS_PER_S 45000.0f
-#define VX_ACCEL_SLEW_PER_S     36000.0f /* 平移加速斜坡 (≈25500 aps/s 轮速) */
+#define VX_ACCEL_SLEW_PER_S     48000.0f /* 平移加速斜坡 (≈31200 aps/s 轮速, 兼顾 250W 爆发力与起步直线稳定) */
 #define VX_DECEL_SLEW_PER_S     64000.0f /* 平移减速斜坡 (≈45000 aps/s 轮速) */
 #define WZ_ACCEL_SLEW_PER_S         6500.0f /* 小陀螺旋转加速斜坡 (≈26000 aps/s 轮速) */
 #define WZ_DECEL_SLEW_PER_S        11200.0f /* 小陀螺旋转减速斜坡 (≈45000 aps/s 轮速) */
@@ -50,8 +50,8 @@
 #define FOLLOW_YIELD_RATE_START       20.0f /* |d(offset)/dt| 低于此不触发甩尾让路 (deg/s) */
 #define FOLLOW_YIELD_RATE_FULL        70.0f /* |d(offset)/dt| 达到此时平移让路保刹停力矩 (deg/s) */
 #define FOLLOW_YIELD_RELEASE_PER_S     2.5f /* 出弯让路释放速率 (1.0->0 约 0.40s, 防出弯瞬间抢光 100W) */
-#define FOLLOW_YIELD_V_MAX         36500.0f /* 满杆直行平移上限 (匹配 55.0*660=36300) */
-#define FOLLOW_YIELD_V_CAP_FULL    18000.0f /* 满杆急转平移上限 (~50% 满速, 低速完全不受影响) */
+#define FOLLOW_YIELD_V_MAX         43500.0f /* 满杆直行平移上限 (匹配 65.0*660=42900) */
+#define FOLLOW_YIELD_V_CAP_FULL    22000.0f /* 满杆急转平移上限 (~1.2 m/s, 匹配 250W 绕桩弯速) */
 /* 跟随云台阻尼微分 (抑制全向轮出弯旋转惯性过冲甩尾, 一阶低通滤除编码器量化噪声) */
 #define FOLLOW_MOVE_KD                14.0f /* cmd_wz / (deg/s), 等效环路阻尼增益 ~0.77 */
 #define FOLLOW_MOVE_D_TAU_S          0.025f /* 微分一阶低通时间常数 25ms (截止 ~6.4Hz) */
@@ -390,9 +390,9 @@ void ChassisTask()
     chassis_cmd_recv.chassis_mode = CHASSIS_NO_FOLLOW; // 避免落到 ZERO_FORCE 分支停电机
 #endif
 
-    // 未接裁判系统时 chassis_power_limit 为 0,会把功率缩放成 0 导致底盘不动; 兜底给 100W
+    // 未接裁判系统时 chassis_power_limit 为 0, 兜底给 250W (电池直连分电板不限功率测试档; 接入裁判系统后自动按裁判限额走)
     float power_limit = referee_data->GameRobotState.chassis_power_limit;
-    SetPowerLimit(power_limit > 1.0f ? power_limit : 100.0f);
+    SetPowerLimit(power_limit > 1.0f ? power_limit : 250.0f);
 
     if (chassis_cmd_recv.chassis_mode == CHASSIS_ZERO_FORCE)
     { // 如果出现重要模块离线或遥控器设置为急停,让电机停止
@@ -415,6 +415,7 @@ void ChassisTask()
     static float   follow_prev_err = 0.0f;
     static float   follow_d_err_filt = 0.0f; /* 一阶低通后的 d(offset_angle)/dt (deg/s) */
     static float   follow_yield_t = 0.0f;    /* 急转/出弯平移让路包络 [0, 1] */
+    float follow_ff_wz = 0.0f;               /* 本周期 Yaw 摇杆前馈, 防弯中反馈抵消导致误加速 */
     if (chassis_cmd_recv.chassis_mode != CHASSIS_FOLLOW_GIMBAL_YAW)
     {
         follow_active = 0u;
@@ -432,6 +433,7 @@ void ChassisTask()
     {
         const float max_wz  = 4000.0f; /* 实测 1°/s ≈ 18.15 cmd_wz -> 上限约 220°/s, 覆盖满杆 158°/s 云台 */
         const float ff_wz   = chassis_cmd_recv.wz; /* 来自 Yaw 摇杆的 85% 速度前馈, 松杆为 0 */
+        follow_ff_wz = ff_wz;
         float err     = chassis_cmd_recv.offset_angle;
         float abs_err = fabsf(err);
         if (!follow_d_init)
@@ -526,9 +528,11 @@ void ChassisTask()
         /* 跟随云台急转/出弯刹停时, 高速平移快压慢放让路, 把 100W 功率与轮速余量优先给转向与防甩尾 */
         if (chassis_cmd_recv.chassis_mode == CHASSIS_FOLLOW_GIMBAL_YAW)
         {
-            const float abs_wz   = fabsf(chassis_cmd_recv.wz);
-            const float abs_err  = fabsf(chassis_cmd_recv.offset_angle);
-            const float abs_rate = fabsf(follow_d_err_filt);
+            const float abs_cmd_wz = fabsf(chassis_cmd_recv.wz);
+            const float abs_ff_wz  = fabsf(follow_ff_wz);
+            const float abs_wz     = (abs_cmd_wz > abs_ff_wz) ? abs_cmd_wz : abs_ff_wz;
+            const float abs_err    = fabsf(chassis_cmd_recv.offset_angle);
+            const float abs_rate   = fabsf(follow_d_err_filt);
             const float t_wz   = (abs_wz   - FOLLOW_YIELD_WZ_START)   / (FOLLOW_YIELD_WZ_FULL   - FOLLOW_YIELD_WZ_START);
             const float t_err  = (abs_err  - FOLLOW_YIELD_ERR_START)  / (FOLLOW_YIELD_ERR_FULL  - FOLLOW_YIELD_ERR_START);
             const float t_rate = (abs_rate - FOLLOW_YIELD_RATE_START) / (FOLLOW_YIELD_RATE_FULL - FOLLOW_YIELD_RATE_START);
