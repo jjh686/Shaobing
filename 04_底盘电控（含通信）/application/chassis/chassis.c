@@ -35,27 +35,32 @@
 #define VT_ACCEL_SLEW_APS_PER_S 26000.0f
 #define VT_DECEL_SLEW_APS_PER_S 45000.0f
 #define VX_ACCEL_SLEW_PER_S     48000.0f /* 平移加速斜坡 (≈31200 aps/s 轮速, 兼顾 250W 爆发力与起步直线稳定) */
-#define VX_DECEL_SLEW_PER_S     64000.0f /* 平移减速斜坡 (≈45000 aps/s 轮速) */
+#define VX_DECEL_SLEW_PER_S    110000.0f /* 平移急刹/入弯减速斜坡 (再生制动不耗功率, 缩短入弯推头距离) */
 #define WZ_ACCEL_SLEW_PER_S         6500.0f /* 小陀螺旋转加速斜坡 (≈26000 aps/s 轮速) */
 #define WZ_DECEL_SLEW_PER_S        11200.0f /* 小陀螺旋转减速斜坡 (≈45000 aps/s 轮速) */
 /* 跟随云台为位置闭环, 复用小陀螺慢斜坡会引入 0.6~0.8s 滞后并导致追齐过冲甩尾;
  * 独立使用快斜坡兼顾毛刺滤波与入弯紧跟/出弯不甩尾 */
 #define WZ_FOLLOW_ACCEL_SLEW_PER_S 30000.0f
 #define WZ_FOLLOW_DECEL_SLEW_PER_S 50000.0f
-/* 跟随云台急转时高速平移按需让路 (100W 下给转向与出弯刹停留功率与轮速余量, 低速不打折) */
-#define FOLLOW_YIELD_WZ_START        800.0f /* |wz| 低于此不限平移 */
-#define FOLLOW_YIELD_WZ_FULL        2400.0f /* |wz| 达到此(满杆前馈)时平移上限收至 V_CAP_FULL */
-#define FOLLOW_YIELD_ERR_START         6.0f /* |offset_angle| 低于此不限平移 (deg) */
-#define FOLLOW_YIELD_ERR_FULL         20.0f /* |offset_angle| 达到此时平移上限收至 V_CAP_FULL (deg) */
-#define FOLLOW_YIELD_RATE_START       20.0f /* |d(offset)/dt| 低于此不触发甩尾让路 (deg/s) */
-#define FOLLOW_YIELD_RATE_FULL        70.0f /* |d(offset)/dt| 达到此时平移让路保刹停力矩 (deg/s) */
-#define FOLLOW_YIELD_RELEASE_PER_S     2.5f /* 出弯让路释放速率 (1.0->0 约 0.40s, 防出弯瞬间抢光 100W) */
+/* 跟随云台急转时高速平移按需让路 (入弯早降速收紧转弯半径防漂移, 直道保持 2.35m/s 满速) */
+#define FOLLOW_YIELD_WZ_START        500.0f /* |wz| 低于此不限平移 (约 20% 打杆即开始入弯预减速) */
+#define FOLLOW_YIELD_WZ_FULL        1800.0f /* |wz| 达到此(约 75% 打杆)时收至满抓地弯速 V_CAP_FULL */
+#define FOLLOW_YIELD_ERR_START         4.5f /* |offset_angle| 低于此不限平移 (deg) */
+#define FOLLOW_YIELD_ERR_FULL         16.0f /* |offset_angle| 达到此时收至 V_CAP_FULL (deg) */
+#define FOLLOW_YIELD_RATE_START       15.0f /* |d(offset)/dt| 低于此不触发甩尾让路 (deg/s) */
+#define FOLLOW_YIELD_RATE_FULL        55.0f /* |d(offset)/dt| 达到此时平移让路保刹停力矩 (deg/s) */
+#define FOLLOW_YIELD_RELEASE_PER_S     2.0f /* 出弯让路释放速率 (1.0->0 约 0.50s, 等车尾锁正再弹射出弯) */
 #define FOLLOW_YIELD_V_MAX         43500.0f /* 满杆直行平移上限 (匹配 65.0*660=42900) */
-#define FOLLOW_YIELD_V_CAP_FULL    22000.0f /* 满杆急转平移上限 (~1.2 m/s, 匹配 250W 绕桩弯速) */
-/* 跟随云台阻尼微分 (抑制全向轮出弯旋转惯性过冲甩尾, 一阶低通滤除编码器量化噪声) */
-#define FOLLOW_MOVE_KD                14.0f /* cmd_wz / (deg/s), 等效环路阻尼增益 ~0.77 */
-#define FOLLOW_MOVE_D_TAU_S          0.025f /* 微分一阶低通时间常数 25ms (截止 ~6.4Hz) */
-#define FOLLOW_MOVE_D_MAX           1800.0f /* 微分项上限, 防大角度阶跃过激 */
+#define FOLLOW_YIELD_V_CAP_FULL    16500.0f /* 满杆急转弯速 (~0.90 m/s, 最小转弯直径 ~0.87m 紧贴 1m 桩距) */
+/* 全向轮弯道向心内切补偿: 主动打杆转弯时叠加小幅弯心侧 vy, 抵消离心侧滑外漂 (松杆即归零) */
+#define FOLLOW_CORNER_WZ_REF        2400.0f /* 满杆前馈归一化基准 */
+#define FOLLOW_CORNER_INWARD_GAIN      0.12f /* 满杆向弯心内切比例 (~6.8° 咬弯角, 约 0.11~0.19 m/s) */
+#define FOLLOW_CORNER_INWARD_MAX    3500.0f /* 向心内切上限 (~0.19 m/s), 防止过激内拉 */
+/* 跟随云台阻尼微分 (三阶闭环临界阻尼, 强力刹停全向轮出弯旋转惯性甩尾) */
+#define FOLLOW_MOVE_KP               125.0f /* 移动/转杆跟随比例增益 */
+#define FOLLOW_MOVE_KD                20.0f /* cmd_wz / (deg/s), 临界阻尼强力锁尾 */
+#define FOLLOW_MOVE_D_TAU_S          0.022f /* 微分一阶低通时间常数 22ms (截止 ~7.2Hz) */
+#define FOLLOW_MOVE_D_MAX           2400.0f /* 微分项上限, 充分利用 250W 出弯刹停余量 */
 #define VT_MAX_APS              42000.0f /* 单轮最大目标转速 (7000 RPM), 超限时四轮等比例缩放防歪向 */
 /* 控制环周期, 必须与 robot_task.h 里 StartROBOTTASK 的 osDelay 一致 */
 #if defined(CHASSIS_BOARD) && !defined(ONE_BOARD)
@@ -459,7 +464,7 @@ void ChassisTask()
             /* 移动或正在拨动云台 Yaw 杆: 绕过静止滞回, 用 0.5° 小死区 + PD 阻尼 + 摇杆前馈实时紧跟/刹停 */
             follow_active = 0u;
             const float move_deadband = 0.5f;
-            const float move_kp       = 100.0f;
+            const float move_kp       = FOLLOW_MOVE_KP;
             float p_term = 0.0f;
             if (abs_err > move_deadband)
             {
@@ -564,6 +569,18 @@ void ChassisTask()
                     vx_target *= scale;
                     vy_target *= scale;
                 }
+            }
+
+            /* 全向轮弯道向心内切补偿: 主动打杆转弯时向弯心叠加小幅 vy 抵消离心外漂, 松杆即归零 */
+            if (fabsf(follow_ff_wz) > 10.0f && fabsf(vx_cmd_slew) > 3000.0f)
+            {
+                float wz_norm = follow_ff_wz / FOLLOW_CORNER_WZ_REF;
+                if (wz_norm >  1.0f) wz_norm =  1.0f;
+                if (wz_norm < -1.0f) wz_norm = -1.0f;
+                float vy_inward = FOLLOW_CORNER_INWARD_GAIN * vx_cmd_slew * wz_norm;
+                if (vy_inward >  FOLLOW_CORNER_INWARD_MAX) vy_inward =  FOLLOW_CORNER_INWARD_MAX;
+                if (vy_inward < -FOLLOW_CORNER_INWARD_MAX) vy_inward = -FOLLOW_CORNER_INWARD_MAX;
+                vy_target += vy_inward;
             }
         }
 
