@@ -14,8 +14,8 @@ namespace auto_aim
 {
 namespace
 {
-// 选板迟滞(m)：新板必须比当前锁定板近 3cm 以上才切换，抑制临界角单帧反复切板
-constexpr double kArmorSwitchHysteresisM = 0.03;
+// 选板迟滞(m)：由 3cm 收小至 1cm(~46.5° 即切向来板)，既防 45° 单帧抖动又避免死咬大倾角去板打偏
+constexpr double kArmorSwitchHysteresisM = 0.01;
 // 单步角度跳变门限(rad, ~4.6°)：过滤跨板/异常跳变引起的假差分速度尖峰
 constexpr double kArmorSwitchJumpRad = 0.08;
 // 喂给 TinyMPC 参考轨迹的角速度物理上限(rad/s)

@@ -263,12 +263,12 @@
 #define VISION_FIRE_STATIC_PITCH_IN_RAD  (1.5f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_STATIC_YAW_OUT_RAD   (2.5f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_STATIC_PITCH_OUT_RAD (2.0f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_YAW_IN_RAD    (4.0f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_PITCH_IN_RAD  (2.5f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_YAW_OUT_RAD   (5.5f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_PITCH_OUT_RAD (3.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_YAW_IN_RAD    (1.6f * GIMBAL_RAD_PER_DEG)   /* 收紧至真实装甲板有效半宽(原 4.0°)，拦截切板回追半路废弹 */
+#define VISION_FIRE_MOVING_PITCH_IN_RAD  (1.8f * GIMBAL_RAD_PER_DEG)   /* 原 2.5° */
+#define VISION_FIRE_MOVING_YAW_OUT_RAD   (2.3f * GIMBAL_RAD_PER_DEG)   /* 适度滞回防抖(原 5.5°)，偏出装甲板即停火 */
+#define VISION_FIRE_MOVING_PITCH_OUT_RAD (2.5f * GIMBAL_RAD_PER_DEG)   /* 原 3.5° */
 #define VISION_FIRE_SHOOT_RATE           6.0f    /* 视觉自动连发射频(发/秒, 原 12.0 的二分之一, 兼顾均匀出弹与摩擦轮回速) */
 #define VISION_FIRE_DEBOUNCE_FRAMES      2u      /* 2 × 2ms = 4ms 连续满足后开拨盘 */
-#define VISION_FIRE_HOLD_FRAMES          40u     /* 40 × 2ms = 80ms 已开火态抗视觉短时抖动/切板闪断宽限, 消除连发忽停 */
+#define VISION_FIRE_HOLD_FRAMES          15u     /* 15 × 2ms = 30ms(原 40u=80ms): 仅在 mode==2 跟瞄期抗短时误差抖动 */
 #endif
 /* [USB_SP 新增 01 结束] */

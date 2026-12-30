@@ -346,6 +346,13 @@ void RobotCMDTask(void)
                         vision_fire_locked = 1;
                 }
             }
+            else if (!vision_fire_req)
+            {
+                /* 视觉明确停火(mode != 2: 切板中或丢目标): 立即刹停拨盘，避免切板空隙续命打空 */
+                vision_fire_ok_cnt = 0;
+                vision_fire_locked = 0;
+                vision_fire_miss_cnt = 0;
+            }
             else
             {
                 vision_fire_ok_cnt = 0;
