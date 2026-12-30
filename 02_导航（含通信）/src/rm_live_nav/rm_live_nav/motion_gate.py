@@ -34,11 +34,14 @@ class MotionGate(Node):
         self.source_stamps = {}
         self.command = None
         self.diagnostic = None
-        self.obstacle = True
         self.level_pose = False
         self.position = None
         self.start_position = None
-        self.radius = self.declare_parameter('stop_radius', 0.7).value
+        self.radius = float(self.declare_parameter('stop_radius', 0.7).value)
+        self.max_travel_radius = float(self.declare_parameter('max_travel_radius', 3.0).value)
+        self.static_map = bool(self.declare_parameter('static_map', False).value)
+        self.map_loaded = False
+        self.obstacle = self.radius > 0.0
         self.obstacle_min_points = int(self.declare_parameter('obstacle_min_points', 4).value)
         self.obstacle_empty_frames = int(self.declare_parameter('obstacle_empty_frames', 3).value)
         if self.obstacle_min_points < 1 or self.obstacle_empty_frames < 1:
@@ -66,7 +69,7 @@ class MotionGate(Node):
         yaw_joint = self.declare_parameter('yaw_joint', 'gimbal_yaw_joint').value
         pitch_joint = self.declare_parameter('pitch_joint', 'gimbal_pitch_joint').value
         lidar_follows_pitch = self.declare_parameter('lidar_follows_pitch', True).value
-        gimbal_timeout = self.declare_parameter('gimbal_timeout', 0.3).value
+        gimbal_timeout = self.declare_parameter('gimbal_timeout', 1.0).value
         self.joint_tracker = None
         if self.require_gimbal_state:
             joint_topic = self.declare_parameter(
@@ -88,7 +91,7 @@ class MotionGate(Node):
         self.create_subscription(PointCloud2, 'livox/lidar/pointcloud', lambda msg: self.mark('raw_cloud', msg, bool(msg.width*msg.height)), qos_profile_sensor_data)
         self.create_subscription(Odometry, 'live/odometry', self.odom, 5)
         self.create_subscription(LaserScan, 'live/scan', self.scan, qos_profile_sensor_data)
-        self.create_subscription(OccupancyGrid, 'map', lambda msg: self.mark('map', msg, bool(msg.data) and msg.header.frame_id == 'map'),
+        self.create_subscription(OccupancyGrid, 'map', self.on_map,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(DiagnosticArray, 'diagnostics', self.diagnose, 5)
         self.create_subscription(Twist, 'live/cmd_vel_raw', self.cmd, 1)
@@ -104,6 +107,15 @@ class MotionGate(Node):
         self.create_timer(0.02, self.tick, clock=self.watchdog_clock)
         self.create_timer(0.2, self.publish_owner, clock=self.watchdog_clock)
         self.last_reason = None
+
+    def on_map(self, msg):
+        valid = bool(msg.data) and msg.header.frame_id == 'map'
+        if self.static_map:
+            if valid:
+                self.map_loaded = True
+                self.received['map'] = time.monotonic()
+            return
+        self.mark('map', msg, valid)
 
     def mark(self, name, msg, valid=True):
         stamp = msg.header.stamp.sec*1_000_000_000+msg.header.stamp.nanosec
@@ -146,6 +158,10 @@ class MotionGate(Node):
         valid = (msg.header.frame_id == 'base_footprint' and len(msg.ranges) > 10
                  and math.isfinite(msg.range_min) and msg.range_min >= 0)
         if self.mark('scan', msg, valid):
+            if self.radius <= 0.0:
+                self.empty_scan_streak = 0
+                self.obstacle = False
+                return
             ranges = np.asarray(msg.ranges)
             finite = ranges[np.isfinite(ranges) & (ranges >= msg.range_min)]
             if not len(finite):
@@ -184,16 +200,22 @@ class MotionGate(Node):
     def health(self):
         now = time.monotonic()
         for name, ttl in [('raw_cloud', .3), ('odom', .3), ('scan', .3), ('map', 3.), ('diagnostics', 1.5)]:
+            if name == 'map' and self.static_map:
+                if not self.map_loaded:
+                    return 'stale map'
+                continue
             if now-self.received.get(name, 0.) > ttl:
                 return 'stale '+name
         if not self.gimbal_healthy():
             return 'stale gimbal joint state or invalid gimbal'
         if not self.level_pose:
             return 'chassis pose is tilted; verify mounting'
-        if self.obstacle:
+        if self.radius > 0.0 and self.obstacle:
             return 'near obstacle or no usable scan returns'
-        if self.start_position is not None and self.position is not None and np.linalg.norm(self.position-self.start_position) > 3.:
-            return '3 m commissioning boundary reached'
+        if (self.max_travel_radius > 0.0 and self.start_position is not None and
+                self.position is not None and
+                np.linalg.norm(self.position-self.start_position) > self.max_travel_radius):
+            return f'{self.max_travel_radius:g} m commissioning boundary reached'
         values = {item.key: item.value for item in self.diagnostic.values}
         if self.diagnostic.level not in (0, b'\x00') or values.get('fault_mask') != '0':
             return 'chassis not READY or fault != 0'
@@ -227,13 +249,16 @@ class MotionGate(Node):
                 now-self.waypoint_editor_activity[1] >= .3):
             reason = 'stale waypoint editor heartbeat'
         if reason:
-            self.armed = False
             self.command = None
+            diag_vals = {} if self.diagnostic is None else {v.key: v.value for v in self.diagnostic.values}
+            if (diag_vals.get('fault_mask') not in (None, '0')) or (reason.startswith('stale ') and 'heartbeat' in reason):
+                self.armed = False
         # Frame health is independent of arming, so a disabled chassis can handshake.
         # Chassis diagnostics depend on frame_ready, so exclude that circular gate.
-        frame_ready = (self.level_pose and self.gimbal_healthy() and all(
+        map_ok = self.map_loaded if self.static_map else (now-self.received.get('map', 0.) < 3.)
+        frame_ready = (self.level_pose and self.gimbal_healthy() and map_ok and all(
             now-self.received.get(k, 0.) < ttl
-            for k, ttl in [('raw_cloud', .3), ('odom', .3), ('scan', .3), ('map', 3.)]))
+            for k, ttl in [('raw_cloud', .3), ('odom', .3), ('scan', .3)]))
         self.frame_pub.publish(Bool(data=bool(frame_ready)))
         values = {} if self.diagnostic is None else {v.key: v.value for v in self.diagnostic.values}
         ready = self.armed and not reason and values.get('enabled') == 'true'

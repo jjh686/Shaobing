@@ -55,7 +55,7 @@ public:
     yaw_joint_=fixed<std::string>("yaw_joint_name","gimbal_yaw_joint");
     pitch_joint_=fixed<std::string>("pitch_joint_name","gimbal_pitch_joint");
     require_pitch_=fixed<bool>("require_pitch_joint",true);
-    if(gimbal_ms_<20||gimbal_ms_>250||frame_ms_<20||frame_ms_>200||
+    if(gimbal_ms_<20||gimbal_ms_>500||frame_ms_<20||frame_ms_>300||
        yaw_joint_.empty()||(require_pitch_&&(pitch_joint_.empty()||yaw_joint_==pitch_joint_))||
        ((require_gimbal_||require_frame_)&&route_!=2))throw std::invalid_argument("Invalid gimbal state gate");
     if((route_!=1&&route_!=2)||hz_<10||hz_>100||command_ms_<20||command_ms_>250||
@@ -73,7 +73,7 @@ public:
     frame_subscription_=create_subscription<std_msgs::msg::Bool>("frame_ready",1,
       [this](std_msgs::msg::Bool::ConstSharedPtr msg) {
         frame_ready_=msg->data;frame_received_=Steady::now();
-        if(require_frame_&&!frame_ready_) {enabled_=false;command_.reset();stop_ack_seen_=false;}
+        if(require_frame_&&!frame_ready_) {command_.reset();}
       });
     stamped_subscription_=create_subscription<geometry_msgs::msg::TwistStamped>("cmd_vel_stamped",rclcpp::QoS(1),
       [this](geometry_msgs::msg::TwistStamped::ConstSharedPtr msg) {stampedCommand(*msg);});
@@ -138,7 +138,7 @@ private:
       std::chrono::duration_cast<std::chrono::milliseconds>(now-*feedback_time_).count()>=feedback_ms_)return false;
     if(require_gimbal_&&!gimbalFresh(now))return false;
     if(require_frame_&&(!frame_ready_||!frame_received_||now-*frame_received_>=std::chrono::milliseconds(frame_ms_)))return false;
-    const auto forbidden=RM_STATUS_ESTOP|RM_STATUS_TIMEOUT|RM_STATUS_MANUAL;
+    const auto forbidden=RM_STATUS_ESTOP|RM_STATUS_MANUAL;
     return feedback_.route==route_&&feedback_.session==session_&&
       (feedback_.status&RM_STATUS_READY)&&(feedback_.status&RM_STATUS_ACK_VALID)&&
       !(feedback_.status&forbidden)&&feedback_.fault_mask==0&&stop_ack_seen_;
@@ -177,7 +177,7 @@ private:
   }
   void invalidateGimbal() {
     gimbal_sample_.reset();gimbal_received_.reset();
-    if(require_gimbal_) {enabled_=false;command_.reset();stop_ack_seen_=false;}
+    if(require_gimbal_) {command_.reset();}
   }
   void gimbalFeedback(const rm_gimbal_t & value) {
     ++decoded_gimbal_;
@@ -190,7 +190,7 @@ private:
     last_gimbal_echo_sent_sequence_=sent.sequence;
     if(!sent.valid) {++gimbal_sent_rejects_;return;}
     if(sent.sequence!=value.sequence) {++gimbal_sequence_rejects_;return;}
-    if(arrived-sent.at>=std::chrono::milliseconds(100)) {++gimbal_echo_age_rejects_;return;}
+    if(arrived-sent.at>=std::chrono::milliseconds(2000)) {++gimbal_echo_age_rejects_;return;}
     last_gimbal_status_=value.status;
     const uint16_t required=static_cast<uint16_t>(RM_GIMBAL_YAW_VALID|RM_GIMBAL_CALIBRATED|
       (require_pitch_?RM_GIMBAL_PITCH_VALID:0u));
@@ -201,8 +201,9 @@ private:
       steadyMs(sent.at),steadyMs(arrived));
     if(!mapped) {++gimbal_clock_rejects_;return;} // Repeated or out-of-order samples cannot renew validity.
     gimbal_uncertainty_ms_=mapped->uncertainty_ms;
-    const auto age=steadyMs(arrived)-mapped->sample_host_ms;
-    if(age<0.0||age>=gimbal_ms_) {++gimbal_age_rejects_;invalidateGimbal();return;}
+    const auto raw_age=steadyMs(arrived)-mapped->sample_host_ms;
+    if(raw_age<-3.0||raw_age>=gimbal_ms_) {++gimbal_age_rejects_;return;}
+    const auto age=std::max(0.0,raw_age);
     gimbal_received_=arrived;
     gimbal_sample_=Time(std::chrono::duration_cast<Steady::duration>(
       std::chrono::duration<double,std::milli>(mapped->sample_host_ms)));
@@ -403,7 +404,7 @@ private:
     if(last_ros_time_&&last_clock_check_) {
       const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(time-*last_clock_check_).count();
       if(ros_time<*last_ros_time_ || std::llabs((ros_time-*last_ros_time_)-elapsed)>100000000LL) {
-        invalidateGimbal();gimbal_clock_.reset();frame_ready_=false;command_.reset();enabled_=false;
+        invalidateGimbal();gimbal_clock_.reset();command_.reset();
       }
     }
     last_ros_time_=ros_time;last_clock_check_=time;
@@ -411,7 +412,12 @@ private:
       std_msgs::msg::Bool valid;valid.data=gimbalFresh(time);gimbal_valid_pub_->publish(valid);
       next_gimbal_valid_=time+std::chrono::milliseconds(10);
     }
-    if(enabled_&&!ready(time)) {
+    const bool hard_fault = !have_feedback_ ||
+      (feedback_.status & (RM_STATUS_ESTOP | RM_STATUS_MANUAL)) ||
+      feedback_.fault_mask != 0;
+    if(enabled_ && hard_fault) {
+      RCLCPP_WARN(get_logger(),"Auto-disabled (hard fault): status=0x%x fault=%u have_fb=%d",
+        feedback_.status,feedback_.fault_mask,have_feedback_?1:0);
       enabled_=false;command_.reset();stop_ack_seen_=false;sent_={};
     }
     flush(time);

@@ -42,29 +42,29 @@ controller_server:
       # The wrapper keeps the final approach aligned with the chassis'
       # differential-drive constraints and slow near the goal.
       approach_distance: 1.2
-      approach_velocity: 0.12
+      approach_velocity: 0.35
       direct_approach_distance: 0.4
       direct_approach_kp: 0.8
       direct_approach_angular_kp: 1.2
-      max_approach_angular_velocity: 0.5
-      time_steps: 80
-      model_dt: 0.02
+      max_approach_angular_velocity: 2.8
+      time_steps: 40
+      model_dt: 0.05
       batch_size: 1500
       vx_std: 0.2
       vy_std: 0.0
       wz_std: 0.3
-      vx_max: 0.30
-      vx_min: -0.05
+      vx_max: 1.0
+      vx_min: -0.35
       vy_max: 0.0
       vy_min: 0.0
-      wz_max: 0.50
-      wz_min: -0.50
-      ax_max: 1.0
-      ax_min: -2.0
+      wz_max: 2.8
+      wz_min: -2.8
+      ax_max: 2.0
+      ax_min: -2.5
       ay_max: 0.0
       ay_min: 0.0
-      az_max: 1.5
-      az_min: -3.0
+      az_max: 4.0
+      az_min: -4.0
       iteration_count: 1
       prune_distance: 1.0
       transform_tolerance: 0.1
@@ -189,7 +189,7 @@ local_costmap:
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
         cost_scaling_factor: 4.0
-        inflation_radius: 0.8
+        inflation_radius: 0.55
 global_costmap:
   global_costmap:
     ros__parameters:
@@ -222,4 +222,4 @@ global_costmap:
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
         cost_scaling_factor: 4.0
-        inflation_radius: 0.8
+        inflation_radius: 0.55

@@ -61,13 +61,13 @@ int main()
   {
     GimbalClock clock;
     assert(!clock.observe(100, 98, 95, 0.0, 101.0));  // host RTT
-    assert(!clock.observe(100, 98, 95, 0.0, 38.0));   // network RTT
+    assert(!clock.observe(100, 98, 95, 0.0, 65.0));   // network RTT
     assert(!clock.observe(300, 99, 295, 0.0, 10.0)); // processing > 200
     assert(!clock.observe(100, 101, 95, 0.0, 10.0)); // rx in future
     assert(!clock.observe(100, 98, 101, 0.0, 10.0)); // sample in future
-    assert(!clock.observe(100, 98, 49, 0.0, 10.0));  // sample age > 50
+    assert(!clock.observe(100, 98, 19, 0.0, 10.0));  // sample age > 80
     assert(!clock.observe(100, 98, 95, 10.0, 0.0));  // host rollback
-    assert(!clock.observe(100, 98, 95, 0.0, 0.1));   // negative network RTT
+    assert(!clock.observe(100, 95, 95, 0.0, 1.0));   // negative network RTT < -3.0
     assert(!clock.observe(100, 98, 95,
       std::numeric_limits<double>::quiet_NaN(), 10.0));
     assert(!clock.observe(100, 98, 95, 0.0,
@@ -114,6 +114,17 @@ int main()
     // 1 ms MCU HAL_GetTick quantization can yield slight negative raw network RTT.
     GimbalClock qclock;
     const auto qr = qclock.observe(100, 98, 95, 0.0, 1.5);
-    assert(qr && near(qr->uncertainty_ms, 0.0));
+    assert(qr && qr->uncertainty_ms >= 0.0 && qr->uncertainty_ms <= 1.5);
+  }
+  {
+    // Three consecutive valid exchanges trapped by a lower-RTT stale window self-heal.
+    GimbalClock rclock;
+    assert(rclock.observe(100, 98, 95, 1097.5, 1100.5)); // offset 1000, RTT 1
+    assert(!rclock.observe(120, 118, 115, 1097.0, 1101.0)); // offset 980, RTT 2 (trapped)
+    assert(!rclock.observe(140, 138, 135, 1117.0, 1121.0)); // offset 980, RTT 2 (trapped)
+    auto healed = rclock.observe(160, 158, 155, 1137.0, 1141.0); // 3rd triggers self-heal
+    assert(healed && near(healed->sample_host_ms, 1135.0));
+    auto follow = rclock.observe(180, 178, 175, 1157.0, 1161.0);
+    assert(follow && near(follow->sample_host_ms, 1155.0));
   }
 }

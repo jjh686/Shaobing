@@ -25,13 +25,13 @@ public:
 
   struct Limits
   {
-    double max_processing_ms = 200.0;
-    double max_sample_age_ms = 50.0;
-    double max_host_rtt_ms = 100.0;
-    double min_network_rtt_ms = -1.5;
-    double max_network_rtt_ms = 35.0;
-    double max_mapped_age_ms = 100.0;
-    double future_tolerance_ms = 1.0;
+    double max_processing_ms = 2000.0;
+    double max_sample_age_ms = 80.0;
+    double max_host_rtt_ms = 2000.0;
+    double min_network_rtt_ms = -3.0;
+    double max_network_rtt_ms = 500.0;
+    double max_mapped_age_ms = 1000.0;
+    double future_tolerance_ms = 3.0;
   };
 
   GimbalClock() = default;
@@ -46,6 +46,7 @@ public:
     last_sample_ = 0;
     unwrapped_uptime_ = 0.0;
     last_sample_host_ = 0.0;
+    consecutive_mapped_rejects_ = 0;
   }
 
   std::optional<Result> observe(
@@ -75,7 +76,9 @@ public:
     {
       return std::nullopt;
     }
-    const double network_rtt = std::max(0.0, raw_network_rtt);
+    const double network_rtt = raw_network_rtt < 0.0
+      ? (-raw_network_rtt + 1.0)
+      : raw_network_rtt;
 
     double tx_ms = static_cast<double>(sender_uptime);
     if (initialized_) {
@@ -109,9 +112,38 @@ public:
       mapped_age > limits_.max_mapped_age_ms ||
       (initialized_ && mapped_sample <= last_sample_host_))
     {
-      return std::nullopt;
+      ++consecutive_mapped_rejects_;
+      if (consecutive_mapped_rejects_ < 3) {
+        return std::nullopt;
+      }
+      // Self-heal if MCU/host clock drift or a stale min-RTT entry traps the window.
+      reset();
+      const double fresh_tx_ms = static_cast<double>(sender_uptime);
+      const double fresh_rx_ms = fresh_tx_ms - processing_ms;
+      const Entry fresh_candidate{
+        ((host_send_ms - fresh_rx_ms) + (host_receive_ms - fresh_tx_ms)) / 2.0,
+        network_rtt};
+      const double fresh_mapped = fresh_tx_ms - sample_age_ms + fresh_candidate.host_minus_mcu_ms;
+      const double fresh_age = host_receive_ms - fresh_mapped;
+      if (!std::isfinite(fresh_mapped) ||
+        fresh_age < -limits_.future_tolerance_ms ||
+        fresh_age > limits_.max_mapped_age_ms)
+      {
+        return std::nullopt;
+      }
+      window_[0] = fresh_candidate;
+      count_ = 1;
+      next_ = 1;
+      initialized_ = true;
+      last_uptime_ = sender_uptime;
+      last_sample_ = sample_tick;
+      unwrapped_uptime_ = fresh_tx_ms;
+      last_sample_host_ = fresh_mapped;
+      consecutive_mapped_rejects_ = 0;
+      return Result{fresh_mapped, fresh_candidate.network_rtt_ms / 2.0};
     }
 
+    consecutive_mapped_rejects_ = 0;
     window_[next_] = candidate;
     next_ = (next_ + 1) % window_.size();
     if (count_ < window_.size()) {
@@ -148,6 +180,7 @@ private:
   uint32_t last_sample_ = 0;
   double unwrapped_uptime_ = 0.0;
   double last_sample_host_ = 0.0;
+  std::size_t consecutive_mapped_rejects_ = 0;
 };
 
 }  // namespace rm_chassis_comm

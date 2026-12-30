@@ -30,8 +30,14 @@ def setup(context):
         raise RuntimeError('max_linear_speed and max_angular_speed must be finite and positive')
     goal_owner = value('goal_owner')
     keepout_map = value('keepout_map')
+    static_map = value('static_map')
+    prior_pcd = value('prior_pcd')
     if keepout_map and (not nav or not Path(keepout_map).is_file()):
         raise RuntimeError('keepout_map requires navigation and a readable Nav2 mask YAML')
+    if static_map and not Path(static_map).is_file():
+        raise RuntimeError(f'static_map not readable: {static_map}')
+    if prior_pcd and not Path(prior_pcd).is_file():
+        raise RuntimeError(f'prior_pcd not readable: {prior_pcd}')
     root, runtime = Path(value('source_root')), Path(value('runtime'))
     mounting = None
     if nav:
@@ -76,8 +82,28 @@ def setup(context):
         Node(package='rm_live_nav', executable='lio_frames', output='screen', parameters=[{
             'mapping_only': not nav, 'mounting_config': value('mounting_config'),
             'imu_lidar_t': lio['mapping']['extrinsic_T'], 'imu_lidar_r': lio['mapping']['extrinsic_R']}]),
-        Node(package='tf2_ros', executable='static_transform_publisher', name='live_map_origin',
-             arguments=['--frame-id', 'map', '--child-frame-id', 'camera_init']),
+        (Node(package='small_gicp_relocalization',
+              executable='small_gicp_relocalization_node',
+              name='small_gicp_relocalization', output='screen',
+              parameters=[{
+                  'use_sim_time': False,
+                  'num_threads': 4,
+                  'num_neighbors': 20,
+                  'global_leaf_size': 0.20,
+                  'registered_leaf_size': 0.15,
+                  'max_dist_sq': 10.0,
+                  'map_frame': 'map',
+                  'odom_frame': 'camera_init',
+                  'base_frame': 'base_footprint',
+                  'robot_base_frame': 'base_footprint',
+                  'lidar_frame': 'base_footprint',
+                  'prior_pcd_file': str(Path(prior_pcd).resolve()),
+                  'input_cloud_topic': '/live/cloud',
+                  'init_pose': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+              }])
+         if prior_pcd else
+         Node(package='tf2_ros', executable='static_transform_publisher', name='live_map_origin',
+              arguments=['--frame-id', 'map', '--child-frame-id', 'camera_init'])),
         Node(package='pointcloud_to_laserscan', executable='pointcloud_to_laserscan_node',
              name='live_scan', output='screen', parameters=[{
                  'target_frame': base, 'transform_tolerance': 0.1,
@@ -86,12 +112,14 @@ def setup(context):
                  'angle_max': math.pi, 'angle_increment': math.pi/360.,
                  'scan_time': .05, 'range_min': .1, 'range_max': 10., 'use_inf': True}],
              remappings=[('cloud_in', 'live/cloud'), ('scan', 'live/scan')]),
-        Node(package='slam_toolbox', executable='sync_slam_toolbox_node', name='slam_toolbox',
-             output='screen', parameters=[slam]),
-        Node(executable='/usr/bin/python3', name='live_map_recorder', output='screen',
-             arguments=[str(root/'scripts/mid360_map_recorder.py')],
-             parameters=[{'output_dir': value('output_dir')}],
-             remappings=[('cloud_registered', 'live/cloud')]),
+        *([] if static_map else [
+            Node(package='slam_toolbox', executable='sync_slam_toolbox_node', name='slam_toolbox',
+                 output='screen', parameters=[slam]),
+            Node(executable='/usr/bin/python3', name='live_map_recorder', output='screen',
+                 arguments=[str(root/'scripts/mid360_map_recorder.py')],
+                 parameters=[{'output_dir': value('output_dir')}],
+                 remappings=[('cloud_registered', 'live/cloud')]),
+        ]),
     ]
     if nav:
         share = Path(get_package_share_directory('rm_live_nav'))
@@ -99,6 +127,12 @@ def setup(context):
         with open(share/'config'/nav_config) as stream:
             nav_params = yaml.safe_load(stream)
         lifecycle = []
+        if static_map:
+            nodes.append(
+                Node(package='nav2_map_server', executable='map_server', name='map_server',
+                     parameters=[{'yaml_filename': str(Path(static_map).resolve()),
+                                  'frame_id': 'map'}], output='screen'))
+            lifecycle.append('map_server')
         if keepout_map:
             mask_topic = '/live/keepout_mask'
             info_topic = '/live/keepout_info'
@@ -153,17 +187,17 @@ def setup(context):
             Node(package='rm_chassis_comm', executable='chassis_node', name='chassis_comm', output='screen',
                  parameters=[{'connect': value('connect').lower() == 'true', 'enabled': False,
                               'route': 2, 'serial_port': value('serial_port'), 'send_hz': 50,
-                              'command_timeout_ms': 150, 'feedback_timeout_ms': 250,
+                              'command_timeout_ms': 250, 'feedback_timeout_ms': 400,
                               'max_linear_speed': max_linear, 'max_angular_speed': max_angular,
                               'frame_id': 'base_footprint', 'use_stamped_commands': True,
                               'require_frame_ready': True,
                               'require_gimbal_state': dynamic_gimbal,
                               'require_pitch_joint': dynamic_gimbal and mounting.lidar_follows_pitch,
-                              'gimbal_state_timeout_ms': 150,
+                              'gimbal_state_timeout_ms': 400,
                               'sp_proxy_enabled': value('sp_proxy_enabled').lower() == 'true'}],
                  remappings=[('cmd_vel_stamped', 'live/cmd_vel'), ('cmd_vel', 'unused_cmd_vel')]),
             Node(package='rm_live_nav', executable='motion_gate', output='screen',
-                 parameters=[{'stop_radius': radius, 'goal_owner': goal_owner,
+                 parameters=[{'stop_radius': 0.0, 'max_travel_radius': 0.0, 'static_map': bool(static_map), 'goal_owner': goal_owner,
                               'max_linear_speed': max_linear, 'max_angular_speed': max_angular,
                               'require_gimbal_state': dynamic_gimbal,
                               'lidar_follows_pitch': mounting.lidar_follows_pitch},
@@ -171,6 +205,11 @@ def setup(context):
                                  'yaw_joint': mounting.yaw_joint,
                                  **({'pitch_joint': mounting.pitch_joint}
                                     if mounting.lidar_follows_pitch else {})}])]),
+            Node(package='tf2_ros', executable='static_transform_publisher',
+                 name='live_base_link_alias',
+                 arguments=['--x', '0', '--y', '0', '--z', '0',
+                            '--roll', '0', '--pitch', '0', '--yaw', '0',
+                            '--frame-id', 'base_footprint', '--child-frame-id', 'base_link']),
             Node(package='rm_live_nav', executable='waypoint_manager', output='screen',
                  parameters=[{'waypoint_file': waypoint_file, 'frame_id': 'map',
                               'base_frame': 'base_footprint'}]),
@@ -217,7 +256,7 @@ def setup(context):
 def generate_launch_description():
     defaults = {'navigation': 'false', 'connect': 'false', 'start_lidar': 'true',
                 'serial_port': '/dev/unused', 'host_ip': '192.168.1.50', 'lidar_ip': '192.168.1.106',
-                'rviz': 'false', 'keepout_map': '', 'waypoint_file': '',
+                'rviz': 'false', 'keepout_map': '', 'static_map': '', 'prior_pcd': '', 'waypoint_file': '',
                 'max_linear_speed': '', 'max_angular_speed': '', 'waypoint_editor_bridge': 'true',
                 'sp_proxy_enabled': 'false'}
     return LaunchDescription([DeclareLaunchArgument(key, default_value=value) for key, value in defaults.items()]+[

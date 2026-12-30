@@ -23,7 +23,7 @@ Visualization Manager:
         Durability Policy: Transient Local
     - Class: rviz_default_plugins/PointCloud2
       Name: Map cloud
-      Enabled: true
+      Enabled: false
       Topic:
         Value: /mid360_test/map_cloud
         Durability Policy: Transient Local
@@ -31,7 +31,7 @@ Visualization Manager:
       Color Transformer: AxisColor
     - Class: rviz_default_plugins/PointCloud2
       Name: Live cloud
-      Enabled: true
+      Enabled: false
       Topic:
         Value: /live/cloud
         Reliability Policy: Best Effort
@@ -61,6 +61,13 @@ Visualization Manager:
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/SetInitialPose
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /initialpose
     - Class: waypoint_editor/WaypointEditorTool
   Views:
     Current:
