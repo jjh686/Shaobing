@@ -254,8 +254,8 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
                      armor.name == ArmorName::five);
 
   if (is_balance) {
-    // 收紧速度/角速度与几何参数初始方差，避免初锁噪点把平移错估成大半径高速自转
-    Eigen::VectorXd P0_dig{{1, 25, 1, 25, 1, 16, 0.4, 25, 0.02, 0.02, 0.02}};
+    // 收紧初锁线速度方差(25->4, ±2m/s)，保留自转方差 25，抑制重锁首板切板假横移脉冲
+    Eigen::VectorXd P0_dig{{1, 4, 1, 4, 1, 4, 0.4, 25, 0.02, 0.02, 0.02}};
     target_ = Target(armor, t, 0.2, 2, P0_dig);
   }
 
@@ -270,7 +270,8 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   }
 
   else {
-    Eigen::VectorXd P0_dig{{1, 25, 1, 25, 1, 16, 0.4, 25, 0.02, 0.02, 0.02}};
+    // 收紧初锁线速度方差(25->4, ±2m/s)，保留自转方差 25，抑制遮挡/坏板重锁首板切板假横移
+    Eigen::VectorXd P0_dig{{1, 4, 1, 4, 1, 4, 0.4, 25, 0.02, 0.02, 0.02}};
     target_ = Target(armor, t, 0.2, 4, P0_dig);
   }
 
