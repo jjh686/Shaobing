@@ -378,7 +378,7 @@ void RobotCMDTask(void)
             if (vision_fire_locked)
             {
                 shoot.load_mode  = LOAD_BURSTFIRE;
-                shoot.shoot_rate = ET08A_SHOOT_RATE_MAX; /* 12.0 发/秒 */
+                shoot.shoot_rate = VISION_FIRE_SHOOT_RATE; /* 6.0 发/秒 */
             }
             else
             {

@@ -81,13 +81,13 @@
 /* tracking_v1: explicit units; numerical gains remain the original baseline.
  * The reference robot uses different time/output conventions: do NOT copy its
  * PID numbers here. These gains have NOT been tuned for this mechanism. */
-#define GIMBAL_YAW_ANGLE_KP 14.0f
+#define GIMBAL_YAW_ANGLE_KP 16.5f
 #define GIMBAL_PITCH_ANGLE_KP 18.0f /* Tuned for spring-assisted pitch stability. */
 /* Yaw 外环死区 0.15°：过滤静止视觉 EKF 微抖，同时保持到位精度。 */
 #define GIMBAL_YAW_ANGLE_DEADBAND_RAD (0.15f * GIMBAL_RAD_PER_DEG)
 /* Yaw 强阻尼内环 + 稳健外环：实测转台惯量偏大(J/Kt≈340)，抬高 SPEED_KP 压住
  * 过冲振荡并缩小高速速度环滞后，再配合视觉 yaw_vel 速度前馈消除动态跟踪滞后。 */
-#define GIMBAL_YAW_SPEED_KP 4800.0f /* CAN command / (rad/s) */
+#define GIMBAL_YAW_SPEED_KP 6200.0f /* CAN command / (rad/s) */
 /* Dedicated controller currently implements PI (speed Kd must remain 0).
  * 900*0.0005 = 0.45 Nm/(rad/s)。历史：500时起步要等积分爬约5秒；2500消除了
  * 该延迟，但实机运动时出现高频抖动——速度反馈pitch_speed取IMU陀螺原始角速度，
@@ -96,8 +96,8 @@
  * 抖动减轻，故本轮停在900。800 试过，与900差别不明显，回900以保持与上一版
  * 板内固件一致，便于单独验证重力前馈这一项。提速不要再靠抬Kp。 */
 #define GIMBAL_PITCH_SPEED_KP 800.0f
-/* Yaw 速度环积分：保持 Ki/Kp ≈ 0.67 rad/s 低相位滞后，同时缩短慢速静摩擦起步爬坡时间。 */
-#define GIMBAL_YAW_SPEED_KI 3200.0f
+/* Yaw 速度环积分：保持 Ki/Kp ≈ 0.73 rad/s 低相位滞后，进一步缩短滑环静摩擦起步与慢跟拖尾。 */
+#define GIMBAL_YAW_SPEED_KI 4500.0f
 /* Single-parameter follow-up: Ki=200 reduced oscillation but the user reports
  * frequent missed/late pitch motion. Use 500 to build support 2.5x faster at
  * the same speed error; retain the speed/braking limits and 1 Nm I capacity.
@@ -113,7 +113,7 @@
  * 经一阶低通(12ms) + 加速度斜坡限幅 + 物理上限钳位，滤除视觉切板/噪点尖峰同时保持动态跟手。 */
 #define GIMBAL_YAW_VISION_VEL_FF_GAIN 0.95f
 #define GIMBAL_YAW_VISION_VEL_FF_MAX_RAD_S (160.0f * GIMBAL_RAD_PER_DEG)
-#define GIMBAL_YAW_VISION_VEL_FF_ACCEL_RAD_S2 (900.0f * GIMBAL_RAD_PER_DEG)
+#define GIMBAL_YAW_VISION_VEL_FF_ACCEL_RAD_S2 (1200.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_PITCH_VISION_VEL_FF_GAIN 0.35f
 #define GIMBAL_PITCH_VISION_VEL_FF_MAX_RAD_S (60.0f * GIMBAL_RAD_PER_DEG)
 #define GIMBAL_PITCH_VISION_VEL_FF_ACCEL_RAD_S2 (600.0f * GIMBAL_RAD_PER_DEG)
@@ -252,22 +252,23 @@
 #define VISION_RX_TIMEOUT_MS 100u
 #define VISION_TARGET_HOLD_MS 80u
 #define VISION_STARTUP_GRACE_MS 1500u
-/* Inherited planning placeholder, not measured muzzle speed. */
-#define VISION_NOMINAL_SPEED_MPS 30.0f
+/* 实测满档(40000 aps)弹速 23.0 m/s，供视觉 Planner 直接计算真实弹道下坠与飞行时间(原占位 30.0f)。 */
+#define VISION_NOMINAL_SPEED_MPS 23.0f
 /* 视觉自动射击门控参数（RD 旋钮总保险 + 角速度同步锁 + 动静自适应准星圈 + 500Hz 消抖） */
 #define VISION_FIRE_RD_ARM_ON            0.05f   /* RD 旋钮武装开启阈值(过最左 5% 死区) */
 #define VISION_FIRE_RD_ARM_OFF           0.03f   /* RD 旋钮武装关闭滞回阈值 */
 #define VISION_FIRE_VEL_SYNC_MAX_RAD_S   (120.0f * GIMBAL_RAD_PER_DEG) /* 甩枪拦截：云台与目标角速度差上限 */
-#define VISION_FIRE_MOVING_VEL_RAD_S     (10.0f * GIMBAL_RAD_PER_DEG)  /* 合成目标角速度 >= 10°/s 判定为移动靶 */
-#define VISION_FIRE_STATIC_YAW_IN_RAD    (1.2f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_STATIC_PITCH_IN_RAD  (1.0f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_STATIC_YAW_OUT_RAD   (1.8f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_STATIC_PITCH_OUT_RAD (1.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_VEL_RAD_S     (4.0f * GIMBAL_RAD_PER_DEG)   /* 合成目标角速度 >= 4°/s 判定为移动/陀螺靶，避免慢速陀螺被静止窗误拦 */
+#define VISION_FIRE_STATIC_YAW_IN_RAD    (1.8f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_STATIC_PITCH_IN_RAD  (1.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_STATIC_YAW_OUT_RAD   (2.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_STATIC_PITCH_OUT_RAD (2.0f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_MOVING_YAW_IN_RAD    (4.0f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_MOVING_PITCH_IN_RAD  (2.5f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_MOVING_YAW_OUT_RAD   (5.5f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_MOVING_PITCH_OUT_RAD (3.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_SHOOT_RATE           6.0f    /* 视觉自动连发射频(发/秒, 原 12.0 的二分之一, 兼顾均匀出弹与摩擦轮回速) */
 #define VISION_FIRE_DEBOUNCE_FRAMES      2u      /* 2 × 2ms = 4ms 连续满足后开拨盘 */
-#define VISION_FIRE_HOLD_FRAMES          15u     /* 15 × 2ms = 30ms 已开火态抗单帧抖动/闪断宽限 */
+#define VISION_FIRE_HOLD_FRAMES          40u     /* 40 × 2ms = 80ms 已开火态抗视觉短时抖动/切板闪断宽限, 消除连发忽停 */
 #endif
 /* [USB_SP 新增 01 结束] */

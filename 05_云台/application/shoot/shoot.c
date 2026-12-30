@@ -56,8 +56,11 @@ static uint8_t loader_retry_cnt          = 0;
 static float loader_cooldown_ms          = LOADER_COOLDOWN_MS;
 static uint16_t loader_jam_count         = 0;
 
-/* 摩擦轮转速到位互锁: 左右实测均达到目标 85% 以上才允许拨盘正转 */
-#define FRIC_READY_RATIO        0.85f
+/* 摩擦轮转速到位互锁(带滞回):
+ * 起射要求左右实测均达到目标 85% 以上确保初速; 已起射后允许连发瞬时掉速至 72% 才停拨盘,
+ * 避免高射频吃速在 85% 临界点反复跳 1->0->1 导致"连发几发停一下"的射频不均。 */
+#define FRIC_READY_ON_RATIO     0.85f
+#define FRIC_READY_OFF_RATIO    0.72f
 #define FRIC_READY_MIN_TARGET   2000.0f     /* 有效摩擦轮目标下限 aps, 防止 0 目标误判到位 */
 static uint8_t fric_ready                = 0;
 
@@ -625,15 +628,23 @@ void ShootTask()
     DJIMotorSetRef(friction_l, fric_ref_ramp);
     DJIMotorSetRef(friction_r, fric_ref_ramp);
 
-    /* 转速到位互锁: 左右摩擦轮在线无故障且实测转速均达到目标 85% 以上, 才允许拨盘正转 */
-    const float fric_ready_thresh = fric_target * FRIC_READY_RATIO;
-    fric_ready = (shoot_cmd_recv.friction_mode == FRICTION_ON) &&
-                 (fric_target >= FRIC_READY_MIN_TARGET) &&
-                 friction_l && friction_r &&
-                 friction_l->feedback_seen && friction_r->feedback_seen &&
-                 !friction_l->fault_latched && !friction_r->fault_latched &&
-                 (fabsf(friction_l->measure.speed_aps) >= fric_ready_thresh) &&
-                 (fabsf(friction_r->measure.speed_aps) >= fric_ready_thresh);
+    /* 转速到位互锁(施密特滞回): 起射 >=85%, 连发维持 >=72%, 消除压弹瞬时掉速打断拨盘 */
+    const uint8_t fric_hw_ok = (shoot_cmd_recv.friction_mode == FRICTION_ON) &&
+                               (fric_target >= FRIC_READY_MIN_TARGET) &&
+                               friction_l && friction_r &&
+                               friction_l->feedback_seen && friction_r->feedback_seen &&
+                               !friction_l->fault_latched && !friction_r->fault_latched;
+    if (!fric_hw_ok)
+    {
+        fric_ready = 0;
+    }
+    else
+    {
+        const float ratio = fric_ready ? FRIC_READY_OFF_RATIO : FRIC_READY_ON_RATIO;
+        const float fric_ready_thresh = fric_target * ratio;
+        fric_ready = (fabsf(friction_l->measure.speed_aps) >= fric_ready_thresh) &&
+                     (fabsf(friction_r->measure.speed_aps) >= fric_ready_thresh);
+    }
 
     /* 起步卡弹检测: 仅在摩擦轮开启起速受阻时触发一次脱困, 无弹正常起步不触发 */
     if (fric_ready)

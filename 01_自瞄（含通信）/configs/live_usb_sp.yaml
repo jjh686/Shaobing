@@ -44,8 +44,8 @@ pitch_offset: 0.20 # degree (原 -1.4 -> 0.35 -> 0.20; 越大弹着点越往上�
 comming_angle: 60 # degree
 leaving_angle: 20 # degree
 decision_speed: 8 # rad/s
-high_speed_delay_time: 0.035 # s (高转速目标全链路响应延迟补偿)
-low_speed_delay_time: 0.030 # s (纯平移高速目标全链路响应延迟补偿，原 0.015 偏小)
+high_speed_delay_time: 0.100 # s (原 0.035; 补齐 USB + 云台跟随 + 供弹过摩擦轮真实总延迟)
+low_speed_delay_time: 0.095 # s (原 0.030; 补齐平移靶全链路真实延迟，打偏后可+0.015、打偏前可-0.015微调)
 
 #####-----shooter参数-----#####
 first_tolerance: 3 # 近距离射击容差，degree

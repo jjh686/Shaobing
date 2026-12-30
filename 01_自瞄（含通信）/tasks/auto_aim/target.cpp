@@ -101,8 +101,8 @@ void Target::predict(double dt)
     v1 = 10;   // 前哨站加速度方差
     v2 = 0.1;  // 前哨站角加速度方差
   } else {
-    v1 = 36;   // 合理收紧线加速度过程噪声(原 100)，抑制造噪同时保留快车变向响应
-    v2 = 100;  // 合理收紧角加速度过程噪声(原 400)，防止单帧 PnP 抖动被错估为剧烈自转
+    v1 = 80;   // 提高平移线加速度过程噪声(原 36)，加快移动靶起步/变速速度收敛
+    v2 = 100;  // 保持角加速度过程噪声收紧(原 400->100)，防止单帧 PnP 抖动诱发假自转甩头
   }
   auto a = dt * dt * dt * dt / 4;
   auto b = dt * dt * dt / 2;
@@ -228,8 +228,10 @@ void Target::update_ypda(const Armor & armor, int id)
   // Eigen::VectorXd R_dig{{4e-3, 4e-3, 1, 9e-2}};
   auto center_yaw = std::atan2(armor.xyz_in_world[1], armor.xyz_in_world[0]);
   auto delta_angle = tools::limit_rad(armor.ypr_in_world[0] - center_yaw);
+  // yaw/pitch 观测方差由 4e-3(±3.62°) 收紧至 4e-4(±1.15°)，把平移速度收敛时间从 ~480ms 压至 ~205ms，
+  // 同时保持深度与装甲板朝向角方差不变，避免放大 PnP 深度/自转噪点。
   Eigen::VectorXd R_dig{
-    {4e-3, 4e-3, log(std::abs(delta_angle) + 1) + 1,
+    {4e-4, 4e-4, log(std::abs(delta_angle) + 1) + 1,
      log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2}};
 
   //测量过程噪声偏差的方差
