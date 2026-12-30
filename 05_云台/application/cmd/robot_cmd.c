@@ -346,9 +346,9 @@ void RobotCMDTask(void)
                         vision_fire_locked = 1;
                 }
             }
-            else if (!vision_fire_req)
+            else if (!vision_fire_req || VISION_FIRE_SINGLE_SHOT_ENABLE)
             {
-                /* 视觉明确停火(mode != 2: 切板中或丢目标): 立即刹停拨盘，避免切板空隙续命打空 */
+                /* 视觉停火或单发模式下失窗: 立即撤销新发请求; 若本发已起推, shoot.c 会原子走完这1格不半推卡口 */
                 vision_fire_ok_cnt = 0;
                 vision_fire_locked = 0;
                 vision_fire_miss_cnt = 0;
@@ -384,8 +384,13 @@ void RobotCMDTask(void)
             shoot.bullet_speed  = SMALL_AMU_30; /* 40000 aps, 对齐手控最高档 */
             if (vision_fire_locked)
             {
+#if VISION_FIRE_SINGLE_SHOT_ENABLE
+                shoot.load_mode  = LOAD_1_BULLET;
+                shoot.shoot_rate = 0.0f;
+#else
                 shoot.load_mode  = LOAD_BURSTFIRE;
                 shoot.shoot_rate = VISION_FIRE_SHOOT_RATE; /* 6.0 发/秒 */
+#endif
             }
             else
             {

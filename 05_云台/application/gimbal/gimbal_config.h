@@ -254,21 +254,23 @@
 #define VISION_STARTUP_GRACE_MS 1500u
 /* 实测满档(40000 aps)弹速 23.0 m/s，供视觉 Planner 直接计算真实弹道下坠与飞行时间(原占位 30.0f)。 */
 #define VISION_NOMINAL_SPEED_MPS 23.0f
-/* 视觉自动射击门控参数（RD 旋钮总保险 + 角速度同步锁 + 动静自适应准星圈 + 500Hz 消抖） */
+/* 视觉自动射击门控参数（RD 旋钮总保险 + 角速度同步锁 + 准星门控 + 10格单发步进点射） */
+#define VISION_FIRE_SINGLE_SHOT_ENABLE   1u      /* 1 = 精准单发步进(一发一发打, 推荐), 0 = 连续速度环连发 */
+#define VISION_FIRE_SINGLE_COOLDOWN_MS   380.0f  /* B档极致求稳: 每发完成后冷却 380ms(~1.9发/秒, 旋转靶每块正脸板稳打1发; 提速可改 220.0f) */
 #define VISION_FIRE_RD_ARM_ON            0.05f   /* RD 旋钮武装开启阈值(过最左 5% 死区) */
 #define VISION_FIRE_RD_ARM_OFF           0.03f   /* RD 旋钮武装关闭滞回阈值 */
-#define VISION_FIRE_VEL_SYNC_MAX_RAD_S   (120.0f * GIMBAL_RAD_PER_DEG) /* 甩枪拦截：云台与目标角速度差上限 */
-#define VISION_FIRE_MOVING_VEL_RAD_S     (4.0f * GIMBAL_RAD_PER_DEG)   /* 合成目标角速度 >= 4°/s 判定为移动/陀螺靶，避免慢速陀螺被静止窗误拦 */
-#define VISION_FIRE_STATIC_YAW_IN_RAD    (1.8f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_VEL_SYNC_MAX_RAD_S   (50.0f * GIMBAL_RAD_PER_DEG)  /* 甩枪拦截(原 120°/s -> 50°/s): 仅当云台与目标同步跟稳后才扣扳机 */
+#define VISION_FIRE_MOVING_VEL_RAD_S     (4.0f * GIMBAL_RAD_PER_DEG)   /* 合成目标角速度 >= 4°/s 判定为移动/陀螺靶 */
+#define VISION_FIRE_STATIC_YAW_IN_RAD    (1.5f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_STATIC_PITCH_IN_RAD  (1.5f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_STATIC_YAW_OUT_RAD   (2.5f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_STATIC_YAW_OUT_RAD   (2.2f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_STATIC_PITCH_OUT_RAD (2.0f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_MOVING_YAW_IN_RAD    (1.6f * GIMBAL_RAD_PER_DEG)   /* 收紧至真实装甲板有效半宽(原 4.0°)，拦截切板回追半路废弹 */
-#define VISION_FIRE_MOVING_PITCH_IN_RAD  (1.8f * GIMBAL_RAD_PER_DEG)   /* 原 2.5° */
-#define VISION_FIRE_MOVING_YAW_OUT_RAD   (2.3f * GIMBAL_RAD_PER_DEG)   /* 适度滞回防抖(原 5.5°)，偏出装甲板即停火 */
-#define VISION_FIRE_MOVING_PITCH_OUT_RAD (2.5f * GIMBAL_RAD_PER_DEG)   /* 原 3.5° */
-#define VISION_FIRE_SHOOT_RATE           6.0f    /* 视觉自动连发射频(发/秒, 原 12.0 的二分之一, 兼顾均匀出弹与摩擦轮回速) */
-#define VISION_FIRE_DEBOUNCE_FRAMES      2u      /* 2 × 2ms = 4ms 连续满足后开拨盘 */
-#define VISION_FIRE_HOLD_FRAMES          15u     /* 15 × 2ms = 30ms(原 40u=80ms): 仅在 mode==2 跟瞄期抗短时误差抖动 */
+#define VISION_FIRE_MOVING_YAW_IN_RAD    (1.8f * GIMBAL_RAD_PER_DEG)   /* 精准单发触发窗: 落入装甲板物理有效半宽内且同步稳态后打1发 */
+#define VISION_FIRE_MOVING_PITCH_IN_RAD  (1.8f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_YAW_OUT_RAD   (2.4f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_MOVING_PITCH_OUT_RAD (2.4f * GIMBAL_RAD_PER_DEG)
+#define VISION_FIRE_SHOOT_RATE           6.0f    /* 连发回退模式射频(发/秒, 仅 SINGLE_SHOT_ENABLE=0 时生效) */
+#define VISION_FIRE_DEBOUNCE_FRAMES      6u      /* 6 × 2ms = 12ms(原 4ms): 必须连续稳态瞄准 12ms 才允许扣扳机 */
+#define VISION_FIRE_HOLD_FRAMES          15u     /* 仅连发回退模式使用; 单发模式下失窗立即撤指令, 已触发的1发由shoot.c原子走完 */
 #endif
 /* [USB_SP 新增 01 结束] */

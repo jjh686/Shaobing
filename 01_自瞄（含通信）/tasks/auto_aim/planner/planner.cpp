@@ -14,8 +14,12 @@ namespace auto_aim
 {
 namespace
 {
-// 选板迟滞(m)：由 3cm 收小至 1cm(~46.5° 即切向来板)，既防 45° 单帧抖动又避免死咬大倾角去板打偏
-constexpr double kArmorSwitchHysteresisM = 0.01;
+// 选板迟滞(m)：恢复稳定的 3cm，消除 4 块板全亮时 45° 临界等距点前后帧反复切板横跳
+constexpr double kArmorSwitchHysteresisM = 0.03;
+// 旋转靶正脸黄金开火窗：|w| > 0.8 rad/s 时仅在命中时刻装甲板朝向偏差 <= 28°(投影宽度 88%~100%) 允许开火
+constexpr double kSpinFacingCheckMinW = 0.8;
+constexpr double kSpinMaxFacingAngleRad = 28.0 / 57.2957795;
+constexpr double kStaticMaxFacingAngleRad = 55.0 / 57.2957795;
 // 单步角度跳变门限(rad, ~4.6°)：过滤跨板/异常跳变引起的假差分速度尖峰
 constexpr double kArmorSwitchJumpRad = 0.08;
 // 喂给 TinyMPC 参考轨迹的角速度物理上限(rad/s)
@@ -61,11 +65,18 @@ Plan Planner::plan(Target target, double bullet_speed)
 
   // 2. Get trajectory
   double yaw0;
+  double impact_delta = 0.0;
+  double impact_spin_rate = 0.0;
   Trajectory traj;
   try {
     const auto center_aim = aim(target, bullet_speed, selected_armor_id_);
     selected_armor_id_ = center_aim.armor_id;
     yaw0 = center_aim.yaw;
+    // 在 get_trajectory 修改 target 前，记录预测命中时刻装甲板朝向与我方视线的夹角（0 = 正脸朝我）
+    const Eigen::VectorXd impact_x = target.ekf_x();
+    const double center_yaw = std::atan2(impact_x[2], impact_x[0]);
+    impact_delta = std::abs(tools::limit_rad(debug_xyza[3] - center_yaw));
+    impact_spin_rate = std::abs(impact_x[7]);
     traj = get_trajectory(target, yaw0, bullet_speed);
   } catch (const std::exception & e) {
     tools::logger()->warn("Unsolvable target {:.2f}", bullet_speed);
@@ -103,11 +114,14 @@ Plan Planner::plan(Target target, double bullet_speed)
   plan.pitch_acc = pitch_solver_->work->u(0, HALF_HORIZON);
 
   auto shoot_offset_ = 2;
-  plan.fire =
+  const bool mpc_ready =
     std::hypot(
       traj(0, HALF_HORIZON + shoot_offset_) - yaw_solver_->work->x(0, HALF_HORIZON + shoot_offset_),
       traj(2, HALF_HORIZON + shoot_offset_) -
         pitch_solver_->work->x(0, HALF_HORIZON + shoot_offset_)) < fire_thresh_;
+  const double max_facing_rad =
+    (impact_spin_rate > kSpinFacingCheckMinW) ? kSpinMaxFacingAngleRad : kStaticMaxFacingAngleRad;
+  plan.fire = mpc_ready && (impact_delta <= max_facing_rad);
   return plan;
 }
 
