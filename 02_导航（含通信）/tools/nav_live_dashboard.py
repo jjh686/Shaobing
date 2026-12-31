@@ -75,6 +75,11 @@ def parse_args(argv=None):
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("--demo", action="store_true", help="合成数据预览界面（明确标注 DEMO，非实车）")
+    parser.add_argument(
+        "--ros",
+        action="store_true",
+        help="显式选择真实 ROS 2 模式（本来就是默认模式；与 --demo 二选一）",
+    )
     parser.add_argument("--demo-seconds", type=float, default=0.0, help=argparse.SUPPRESS)
     parser.add_argument("--geometry", default="1400x860", help="窗口大小 WxH")
     parser.add_argument("--fullscreen", action="store_true", help="全屏显示")
@@ -97,7 +102,10 @@ def parse_args(argv=None):
         default="/navigate_through_poses",
         help="Nav2 多航点动作名（仅 --allow-goals 时使用）",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.ros and args.demo:
+        parser.error("--ros 与 --demo 不能同时使用")
+    return args
 
 
 class DashboardApp:
@@ -285,6 +293,15 @@ class DashboardApp:
         tk.Label(
             clock_box, textvariable=self.date_var, font=self.f_date, bg=PANEL, fg=MUTED
         ).pack(anchor="e")
+        # 只清除看板里累计的实际轨迹；不重置机器人定位，也不影响 Nav2 目标。
+        # 它与快捷键 C 走同一个入口，只读模式下也保持可用。
+        self.clear_trail_button = self._route_button(
+            right,
+            "清除行动轨迹",
+            self._clear_trail,
+            always_enabled=True,
+        )
+        self.clear_trail_button.pack(side="right", padx=(14, 0))
 
         # ----- main area -----
         main = tk.Frame(self.root, bg=BG)
@@ -534,7 +551,15 @@ class DashboardApp:
         )
         self._update_route_buttons(False, False, False, False)
 
-    def _route_button(self, parent, text, command, primary=False, danger=False):
+    def _route_button(
+        self,
+        parent,
+        text,
+        command,
+        primary=False,
+        danger=False,
+        always_enabled=False,
+    ):
         if danger:
             bg, active_bg, fg = "#4A2028", "#6A2C38", "#FFC1C9"
         elif primary:
@@ -557,7 +582,7 @@ class DashboardApp:
             padx=12,
             pady=5,
             cursor="hand2",
-            state=tk.DISABLED if not self.allow_goals else tk.NORMAL,
+            state=tk.NORMAL if (always_enabled or self.allow_goals) else tk.DISABLED,
         )
 
     def _init_csv(self):
@@ -701,6 +726,13 @@ class DashboardApp:
 
     def _clear_trail(self, _event=None):
         self.state.clear_trail()
+        mission = self._mission_snapshot()
+        if mission is None or not mission.busy:
+            self._set_route_notice(
+                "已清除行动轨迹（只清看板显示，不重置机器人定位）",
+                CYAN,
+                2.5,
+            )
 
     # ---- optional manual waypoint editing ----------------------------------
     def _mission_snapshot(self):

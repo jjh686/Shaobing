@@ -42,7 +42,7 @@ bash scripts/nav_stop.sh
 
 - 启动脚本通过 `scripts/local_env.sh` 定位仓库和 `~/.cache/rm_sentry_nav` 运行缓存，不再写死家目录里的脚本路径。
 - 静态地图固定为 `local/maps/20261229_192928`，安装参数为 `local/live_mounting.yaml`，Nav2/地形参数读取 `local/pb_real_nav2.yaml`（MPPI `Omni`、`CostCritic.cost_weight: 18.0`、`min_obstacle_intensity: 0.12`、`decayTime: 3.0`、`clearDyObs: false`）。
-- 底盘通信默认 `max_linear_speed: 1.0`、`max_angular_speed: 2.8`、`sp_proxy_enabled: False`；`enabled` 初始为 `false`，需要显式调用节点服务 `/chassis_comm/set_enabled` 使能，并在结束时调用 `/chassis_comm/set_enabled`（`data: false`）关闭使能。
+- 底盘通信默认 `max_linear_speed: 1.0`、`max_angular_speed: 2.8`、`sp_proxy_enabled: False`；`enabled` 初始为 `false`，需要显式调用节点服务 `/set_enabled` 使能，并在结束时调用 `/set_enabled`（`data: false`）关闭使能。`/chassis_comm` 是诊断里的节点全名，不是服务命名空间；可用 `ros2 service list | grep -E '/(set_enabled|chassis_comm)'` 核对。
 - 2026-12-31 实车验证：仓库入口的自动重定位得到 `score=0.506 / inliers=73.3%`（`(0.513, 0.353, 243.0°)`），与地图墙体对齐；短距离 `NavigateToPose` 目标实测 `SUCCEEDED`，导航路径约 `0.59 m`，地图位移 `0.609 m`（里程计位移 `0.605 m`），终点误差 `0.013 m`，期间底盘 `feedback_status=75`、`fault_mask=0`、`stop_recovery_count=0`。注意 `goal_checker.xy_goal_tolerance=0.20 m`，控制器在剩余约 `0.17 m` 时即判定到达并撤掉指令，车体随后靠惯性滑行；终点精度受速度与地面摩擦影响，需要精确停位时应收紧该容差。
 - 自动重定位结果写入 `/tmp/auto_relocalize.log`，对齐叠加图写入 `/tmp/auto_relocalize_verify.png`。
 - 此入口会直接启动雷达、Nav2 和底盘通信节点，**不要与 `scripts/run_live_exploration.sh navigation ...` 同时运行**（都会占用 Mid-360 与云台/底盘串口）。
@@ -55,14 +55,14 @@ bash scripts/nav_stop.sh
 2. 确认底盘 READY/STOP 握手和云台状态正常后，单独执行使能；返回 `success: true` 才会接受新的速度指令：
 
    ```bash
-   ros2 service call /chassis_comm/set_enabled std_srvs/srv/SetBool "{data: true}"
+   ros2 service call /set_enabled std_srvs/srv/SetBool "{data: true}"
    ```
 
 3. 在 RViz 工具栏选择 **Nav2 Goal**，在地图中点击目标位置，按住并拖动箭头设定目标朝向，松开后等待规划。绿色 `/plan` 出现后车辆会执行；独立看板可同时观察位姿、轨迹和代价地图。
 4. 到达目标后 Nav2 自动停止。正常结束或需要立即停住时先关闭底盘使能，再按需停止导航：
 
    ```bash
-   ros2 service call /chassis_comm/set_enabled std_srvs/srv/SetBool "{data: false}"
+   ros2 service call /set_enabled std_srvs/srv/SetBool "{data: false}"
    bash scripts/nav_stop.sh
    ```
 
@@ -92,6 +92,15 @@ bash scripts/nav_dashboard.sh --geometry 1600x900 --fullscreen
 
 # 可选：显式开启“地图点选 + 多航点一键发送”（写入 opt-in，见下文）
 bash scripts/nav_dashboard.sh --allow-goals
+
+# 若多航点动作名是 /navigate_through_poses，可把动作状态话题也对齐；
+# 这只是话题覆盖参数，保留它不影响右上角“清除行动轨迹”按钮。
+bash scripts/nav_dashboard.sh --allow-goals \
+  --action-status-topic /navigate_through_poses/_action/status
+
+# 可选：显式写明真实 ROS 模式。不加也默认是真实 ROS 模式；
+# `--ros` 与 `--demo` 只能二选一。
+bash scripts/nav_dashboard.sh --ros --allow-goals
 ```
 
 ### 看板内手动选点（多航点）
@@ -107,7 +116,7 @@ bash scripts/nav_dashboard.sh --allow-goals
 操作步骤：
 
 1. 按上面启动 `pb_nav_start.sh` 并等待自动重定位完成，确认地图、当前位姿正常、场地无人无物且硬件急停可用。
-2. 需要实车执行时，确认底盘握手机制正常后**单独**调用 `/chassis_comm/set_enabled`（`data: true`）；看板不做这一步。
+2. 需要实车执行时，确认底盘握手机制正常后**单独**调用 `/set_enabled`（`data: true`）；看板不做这一步。
 3. 启动 `bash scripts/nav_dashboard.sh --allow-goals`。真实模式看板底部会显示“写入已开启”；若是 `--demo --allow-goals` 则明确显示“DEMO 写入预览”，只模拟界面，不会连接 ROS 或驱动车辆。
 4. 在静态地图内**左键单击**加航点；可连续点多个点（最多 50 个，相邻点至少 0.15 m）。航点用粉色编号圆点和连线显示，编号旁的小箭头指向下一航点；最后一点的朝向沿用进入方向。点在地图外、等待 `/map` 或没有新鲜 TF 时不会加入，并会在下方状态行提示原因。
 5. 用“撤销上一步”、右键或 `Ctrl+Z` 撤回最后一个航点，用“清空航点”清空整条路线。确认路线方向和避障间距后，点击 **“发送 N 个航点”**，在确认框中核实“底盘已另行使能、场地清空、急停可用”。看板只发这一个动作目标，不会自动分段使能或发速度。
@@ -120,11 +129,11 @@ bash scripts/nav_dashboard.sh --allow-goals
 - **静态地图** `/map`（OccupancyGrid，latched `transient_local`）：浅灰空闲、深色墙体/障碍、深蓝未知；自动适配地图边界。
 - **全局代价地图** `/global_costmap/costmap`（琥珀色）与**局部代价地图** `/local_costmap/costmap`（绯红色）。局部代价在 `odom` 系，看板用 TF `map←odom` 变换后叠加，不按地图原点硬画。
 - **全局路径** `/plan`（亮绿），**目标点**（黄色准星圈）。
-- **实际位置与轨迹**：TF `map←base_footprint` 的机器人三角（带航向）和青色历史轨迹。轨迹会跳过重定位/回放造成的位姿跳变；`C` 清轨迹。
+- **实际位置与轨迹**：TF `map←base_footprint` 的机器人三角（带航向）和青色历史轨迹。轨迹会跳过重定位/回放造成的位姿跳变；点击右上角 **“清除行动轨迹”** 或按 `C` 可清空累计轨迹并保留当前位姿。该按钮只初始化看板上的轨迹显示，不调用 ROS 服务、不重置机器人定位、不影响 Nav2 目标或底盘使能。
 - **状态栏**：位姿 X/Y/YAW、线速度、角速度、距目标距离、路径长度/点数/更新次数、各图层数据新鲜度、`NavigateToPose` 动作状态（执行中/已到达/已中止等）。数据过期时对应数值显示 `—`，不会把旧数据显示成实时。
 - 左上角徽章：真实数据且位姿+地图都在线才显示 `LIVE 实时数据`；只连上位姿但还没地图时显示 `LIVE · 等待 /map`；否则 `等待实时数据`。无地图不猜位置。
 
-操作：滚轮或 `+`/`-` 缩放，左键拖动平移，`F` 重新适配地图，`C` 清实际轨迹，`Q`/`Esc` 退出。开启 `--allow-goals` 后，左键轻点（不拖动）才是加航点；拖动仍然只平移地图。
+操作：滚轮或 `+`/`-` 缩放，左键拖动平移，`F` 重新适配地图，鼠标点击 **“清除行动轨迹”** 或按 `C` 清实际轨迹，`Q`/`Esc` 退出。开启 `--allow-goals` 后，左键轻点（不拖动）才是加航点；拖动仍然只平移地图。
 
 **同一次运行的证据数据**：真实模式（非 `--demo`）自动以 10 Hz 把屏幕同一份快照写入 `local/dashboard_logs/nav_YYYYMMDD_HHMMSS.csv`，列包含墙钟时间、ROS 时间戳、X/Y/YAW、线/角速度、目标与路径长度、距目标距离、规划更新次数和动作状态。录实车展示时，同一次运行录制“车在场地中移动”的视频 + 本看板屏幕 + 该 CSV（和/或 rosbag），画面里的数值与 CSV 都来自同一时刻的 TF/地图/规划数据，而不是事后摆拍或 DEMO 数据。`--no-csv` 可关闭记录，`--csv-dir DIR` 可换导出目录。演示预览数据不写 CSV。
 

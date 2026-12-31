@@ -296,7 +296,13 @@ class StateTests(unittest.TestCase):
             state.set_pose(x, 0.0, 0.0, index * 0.1, stamp_ns=int(index * 0.1e9) + 1)
         self.assertLessEqual(len(state.snapshot().trail), 8)
         state.clear_trail()
-        self.assertEqual(len(state.snapshot().trail), 1)
+        cleared = state.snapshot()
+        self.assertEqual(cleared.trail, ((2.95, 0.0),))
+        self.assertIsNotNone(cleared.pose)
+        self.assertAlmostEqual(cleared.pose.x, 2.95)
+        # 清除只丢历史，不丢当前位姿；下一帧从当前点继续长出新轨迹。
+        state.set_pose(3.05, 0.0, 0.0, 6.1, stamp_ns=6_050_000_000)
+        self.assertEqual(state.snapshot().trail, ((2.95, 0.0), (3.05, 0.0)))
 
     def test_telemetry_csv_matches_snapshot(self):
         state = DashboardState()
@@ -495,6 +501,29 @@ class DashboardArgumentTests(unittest.TestCase):
         enabled = parse_args(["--allow-goals", "--demo"])
         self.assertTrue(enabled.allow_goals)
         self.assertTrue(enabled.demo)
+        explicit_ros = parse_args(["--ros", "--allow-goals"])
+        self.assertTrue(explicit_ros.ros)
+        self.assertTrue(explicit_ros.allow_goals)
+        self.assertFalse(explicit_ros.demo)
+        through_status = parse_args(
+            [
+                "--allow-goals",
+                "--action-status-topic",
+                "/navigate_through_poses/_action/status",
+                "--through-action",
+                "/navigate_through_poses",
+            ]
+        )
+        self.assertEqual(
+            through_status.action_status_topic,
+            "/navigate_through_poses/_action/status",
+        )
+        self.assertEqual(
+            through_status.through_action,
+            "/navigate_through_poses",
+        )
+        with self.assertRaises(SystemExit):
+            parse_args(["--ros", "--demo"])
 
 
 if __name__ == "__main__":
