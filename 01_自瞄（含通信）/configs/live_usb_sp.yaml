@@ -9,7 +9,7 @@ yolo11_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通�
 yolov8_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/yolov8.xml
 yolov5_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/yolov5.xml
 device: CPU # 若小电脑安装了 Intel 核显 OpenVINO GPU 插件，可改为 GPU 进一步提速
-min_confidence: 0.8
+min_confidence: 0.60
 use_traditional: true
 
 #####-----ROI-----#####
@@ -31,21 +31,21 @@ min_armor_ratio: 1
 max_armor_ratio: 5
 max_side_ratio: 1.5
 max_rectangular_error: 25 # degree
-min_confidence: 0.8
+min_confidence: 0.60
 
 #####-----tracker参数-----#####
 min_detect_count: 3
-max_temp_lost_count: 18
+max_temp_lost_count: 35
 outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
 yaw_offset: -0.6 # degree (原 -1; 越负弹着点越往右, 越大越往左)
 pitch_offset: 0.20 # degree (原 -1.4 -> 0.35 -> 0.20; 越大弹着点越往上抬, 越小越往下压)
 comming_angle: 60 # degree
-leaving_angle: 22 # degree (反小陀螺离去角：超过此角即放弃消失侧偏左/偏右板，提前切向新转入侧)
+leaving_angle: 30 # degree (反小陀螺离去角：待实车验证绿框稳定贴合后再按需收紧至 22~25)
 max_fire_armor_angle: 26 # degree (旋转靶正脸开火窗口：|delta_angle| <= 此值且+20ms不切板才发 mode=2)
 spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺定向选板与正脸窗口开火)
-armor_pitch_deg: 15 # degree (普通装甲板仰角，实车标准 15；若 60x60 靶几乎竖直可微调至 5~10)
+armor_pitch_deg: 8 # degree (当前 60x60 考核靶几乎竖直，先按 8° 对齐；换回标准 15° 实车装甲板时改回 15)
 decision_speed: 8 # rad/s
 high_speed_delay_time: 0.070 # s (原 0.035 -> 0.100 过冲 -> 回调 0.070；旋转靶可按 ±0.010 微调)
 low_speed_delay_time: 0.065 # s (原 0.030 -> 0.095 过冲 -> 回调 0.065；打偏后可+0.010、打偏前可-0.010微调)
@@ -70,12 +70,14 @@ vid_pid: "2bdf:0001"
 # 这只核对两端坐标一致性；剩余安装误差仍需标定。电控改矩阵时须同步此处。
 R_gimbal2imubody: [0, 1, 0, -1, 0, 0, 0, 0, 1]
 
-# 重投影误差: 0.2697px
-camera_matrix: [1818.3669452465165, 0, 751.06226574703498, 0, 1822.494494078506, 530.43671556112133, 0, 0, 1]
-distort_coeffs: [-0.077944626599568856, 0.15447826031486889, -0.0025714394278524674, 0.00083016311301273629, 0]
+# [8mm 镜头初值修正] 原值 1818/1822 系照抄 demo.yaml(6mm 镜头)，实测 1440x1080 静帧转云台反推真实 fx≈2380~2420；
+# 后续可用圆点标定板跑 calibrate_camera 替换为实测精确内参与畸变。
+camera_matrix: [2400.0, 0.0, 720.0, 0.0, 2400.0, 540.0, 0.0, 0.0, 1.0]
+distort_coeffs: [0.0, 0.0, 0.0, 0.0, 0.0]
 
-# 相机同理想情况的偏角: yaw0.46 pitch0.61 roll-1.53 degree
-R_camera2gimbal: [-0.0083195760046954614, 0.010498791137270739, 0.99991027599468041, -0.99960756138647755, -0.026835747568381807, -0.0080352891314148939, 0.026748978935305992, -0.99958472279097077, 0.010717933047771133]
+# [手眼外参归正] 原值系照抄 demo.yaml（带 -1.53° 假 roll，导致竖直装甲板 optimize_yaw 翻号/偏置）；
+# 改为理想正装矩阵（云台 X=相机 Z, 云台 Y=-相机 X, 云台 Z=-相机 Y），剩余微小零偏由 yaw_offset/pitch_offset 微调。
+R_camera2gimbal: [0.0, 0.0, 1.0, -1.0, 0.0, 0.0, 0.0, -1.0, 0.0]
 # 相机位于枪管正上方居中，横向偏移 y 由原 0.095006290298006682 归零为 0.0
 t_camera2gimbal: [0.094969301833534511, 0.0, 0.050987066291756609]
 

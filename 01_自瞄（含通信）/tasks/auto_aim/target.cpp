@@ -144,14 +144,20 @@ void Target::predict(double dt)
   ekf_.predict(F, Q, f);
 }
 
-void Target::damp_velocities(double dt, double tau_s)
+void Target::damp_velocities(double dt, double tau_s, double tau_w_s)
 {
-  if (dt <= 0.0 || tau_s <= 0.0 || ekf_.x.size() < 8 || !ekf_.x.allFinite()) return;
-  const double decay = std::exp(-dt / tau_s);
-  ekf_.x[1] *= decay;  // vx
-  ekf_.x[3] *= decay;  // vy
-  ekf_.x[5] *= decay;  // vz
-  ekf_.x[7] *= decay;  // w
+  if (dt <= 0.0 || ekf_.x.size() < 8 || !ekf_.x.allFinite()) return;
+  if (tau_s > 0.0) {
+    const double decay_v = std::exp(-dt / tau_s);
+    ekf_.x[1] *= decay_v;  // vx
+    ekf_.x[3] *= decay_v;  // vy
+    ekf_.x[5] *= decay_v;  // vz
+  }
+  if (tau_w_s > 0.0) {
+    // 旋转靶在短暂检测盲区内不会骤停，保留角速度惯性避免跨板错配引发反向 vy 尖峰
+    const double decay_w = std::exp(-dt / tau_w_s);
+    ekf_.x[7] *= decay_w;  // w
+  }
 }
 
 bool Target::update(const Armor & armor)
@@ -234,11 +240,11 @@ void Target::update_ypda(const Armor & armor, int id)
   // Eigen::VectorXd R_dig{{4e-3, 4e-3, 1, 9e-2}};
   auto center_yaw = std::atan2(armor.xyz_in_world[1], armor.xyz_in_world[0]);
   auto delta_angle = tools::limit_rad(armor.ypr_in_world[0] - center_yaw);
-  // 恢复 yaw/pitch 观测方差原值 4e-3，并对大倾角(>28.6°)边缘装甲板放大距离/朝向方差防拽歪圆心
+  // 恢复 yaw/pitch 观测方差原值 4e-3，大倾角(>28.6°)仅适度放大距离方差防拽歪圆心；
+  // 保持 angle_r 原始值，确保 EKF 优先把装甲板姿态变化收敛为自转角速度 w 而非假横移 vy。
   const double oblique = std::max(0.0, std::abs(delta_angle) - 0.50);
   const double dist_r = log(std::abs(delta_angle) + 1) + 1 + 2.0 * oblique * oblique;
-  const double angle_r =
-    log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2 + 0.6 * oblique * oblique;
+  const double angle_r = log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2;
   Eigen::VectorXd R_dig{{4e-3, 4e-3, dist_r, angle_r}};
 
   //测量过程噪声偏差的方差
