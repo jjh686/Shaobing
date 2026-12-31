@@ -46,3 +46,51 @@ bash scripts/nav_stop.sh
 - 2026-12-31 实车验证：仓库入口的自动重定位得到 `score=0.506 / inliers=73.3%`（`(0.513, 0.353, 243.0°)`），与地图墙体对齐；短距离 `NavigateToPose` 目标实测 `SUCCEEDED`，导航路径约 `0.59 m`，地图位移 `0.609 m`（里程计位移 `0.605 m`），终点误差 `0.013 m`，期间底盘 `feedback_status=75`、`fault_mask=0`、`stop_recovery_count=0`。注意 `goal_checker.xy_goal_tolerance=0.20 m`，控制器在剩余约 `0.17 m` 时即判定到达并撤掉指令，车体随后靠惯性滑行；终点精度受速度与地面摩擦影响，需要精确停位时应收紧该容差。
 - 自动重定位结果写入 `/tmp/auto_relocalize.log`，对齐叠加图写入 `/tmp/auto_relocalize_verify.png`。
 - 此入口会直接启动雷达、Nav2 和底盘通信节点，**不要与 `scripts/run_live_exploration.sh navigation ...` 同时运行**（都会占用 Mid-360 与云台/底盘串口）。
+
+## 独立实时导航看板（`nav_dashboard`，只读）
+
+不依赖 RViz/Foxglove 的独立 2D 俯视实时看板，用于在机器人自己的桌面上直接看到“机器人正在怎么走、代价和路径是什么”。它**只订阅** `/map`、全局/局部代价地图、`/plan`、`/navigate_to_pose/_action/status` 和 TF，不创建任何发布者，不发送目标、速度或 `/set_enabled`，也不启动/停止导航，因此可与 `pb_nav_start.sh` 同时运行，无需改导航配置。
+
+![独立导航看板 DEMO 合成预览（非实车证据）](docs/nav_dashboard_demo.png)
+
+```bash
+# 以下命令均在 02_导航（含通信） 目录下执行
+
+# 终端 1：照常启动实车静态地图导航（含自动重定位 + RViz，RViz 可以关掉）
+bash scripts/pb_nav_start.sh
+
+# 终端 2：机器人桌面会话的终端中打开独立看板（与终端 1 同一用户）
+bash scripts/nav_dashboard.sh
+
+# 可选：换窗口尺寸或全屏；按 Q / Esc 退出
+bash scripts/nav_dashboard.sh --geometry 1600x900 --fullscreen
+```
+
+看板显示内容（与 `local/pb_real_nav2.yaml` 默认话题一致）：
+
+- **静态地图** `/map`（OccupancyGrid，latched `transient_local`）：浅灰空闲、深色墙体/障碍、深蓝未知；自动适配地图边界。
+- **全局代价地图** `/global_costmap/costmap`（琥珀色）与**局部代价地图** `/local_costmap/costmap`（绯红色）。局部代价在 `odom` 系，看板用 TF `map←odom` 变换后叠加，不按地图原点硬画。
+- **全局路径** `/plan`（亮绿），**目标点**（黄色准星圈）。
+- **实际位置与轨迹**：TF `map←base_footprint` 的机器人三角（带航向）和青色历史轨迹。轨迹会跳过重定位/回放造成的位姿跳变；`C` 清轨迹。
+- **状态栏**：位姿 X/Y/YAW、线速度、角速度、距目标距离、路径长度/点数/更新次数、各图层数据新鲜度、`NavigateToPose` 动作状态（执行中/已到达/已中止等）。数据过期时对应数值显示 `—`，不会把旧数据显示成实时。
+- 左上角徽章：真实数据且位姿+地图都在线才显示 `LIVE 实时数据`；只连上位姿但还没地图时显示 `LIVE · 等待 /map`；否则 `等待实时数据`。无地图不猜位置。
+
+操作：滚轮或 `+`/`-` 缩放，左键拖动平移，`F` 重新适配地图，`C` 清实际轨迹，`Q`/`Esc` 退出。
+
+**同一次运行的证据数据**：真实模式（非 `--demo`）自动以 10 Hz 把屏幕同一份快照写入 `local/dashboard_logs/nav_YYYYMMDD_HHMMSS.csv`，列包含墙钟时间、ROS 时间戳、X/Y/YAW、线/角速度、目标与路径长度、距目标距离、规划更新次数和动作状态。录实车展示时，同一次运行录制“车在场地中移动”的视频 + 本看板屏幕 + 该 CSV（和/或 rosbag），画面里的数值与 CSV 都来自同一时刻的 TF/地图/规划数据，而不是事后摆拍或 DEMO 数据。`--no-csv` 可关闭记录，`--csv-dir DIR` 可换导出目录。演示预览数据不写 CSV。
+
+**仅用于界面预览的 DEMO 模式**（合成场地/路径/移动，橙色徽章明确写“DEMO 合成预览 · 非实车”，绝不能当作实车运行证据或与实车视频拼用）：
+
+```bash
+# 在 02_导航（含通信） 下；没有 ROS 的 Windows/Linux 开发机也可直接跑
+python3 tools/nav_live_dashboard.py --demo
+# 或经启动脚本（会先 source 导航环境）
+bash scripts/nav_dashboard.sh --demo
+```
+
+常见问题：
+
+- 报 `缺少图形/数组依赖` 或 `No module named tkinter`：`sudo apt install python3-tk python3-numpy`。请在小电脑的 Ubuntu 桌面终端运行；纯 SSH 无 `DISPLAY` 时 Tk 无法开窗。
+- 看板一直“等待实时数据”：确认 `pb_nav_start.sh` 或 `pb_real_nav.launch.py` 已启动、TF 在更新，并且看板与导航节点的 `ROS_DOMAIN_ID` 一致。看板不会替你启动导航；自动重定位仍由 `pb_nav_start.sh` 的 15 s 流程负责（`/tmp/auto_relocalize.log`、`/tmp/auto_relocalize_verify.png`）。
+- 话题名不同（例如改了 `pb_real_nav2.yaml` 或跑了别的 launch）：`--map-topic`、`--global-costmap-topic`、`--local-costmap-topic`、`--plan-topic`、`--action-status-topic`、`--fixed-frame`、`--base-frame` 可按实际配置覆盖。
+- 离线自测：`python3 tools/test_nav_dashboard.py`（不需要 ROS/显示器，覆盖坐标变换、代价叠色、TF 变换、状态与 CSV、DEMO 数据源）。真实 ROS 话题/TF 仍需按上面在实车或同配置的 ROS 环境确认。
