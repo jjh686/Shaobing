@@ -42,7 +42,10 @@ outpost_max_temp_lost_count: 75
 yaw_offset: -0.6 # degree (原 -1; 越负弹着点越往右, 越大越往左)
 pitch_offset: 0.20 # degree (原 -1.4 -> 0.35 -> 0.20; 越大弹着点越往上抬, 越小越往下压)
 comming_angle: 60 # degree
-leaving_angle: 20 # degree
+leaving_angle: 22 # degree (反小陀螺离去角：超过此角即放弃消失侧偏左/偏右板，提前切向新转入侧)
+max_fire_armor_angle: 26 # degree (旋转靶正脸开火窗口：|delta_angle| <= 此值且+20ms不切板才发 mode=2)
+spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺定向选板与正脸窗口开火)
+armor_pitch_deg: 15 # degree (普通装甲板仰角，实车标准 15；若 60x60 靶几乎竖直可微调至 5~10)
 decision_speed: 8 # rad/s
 high_speed_delay_time: 0.070 # s (原 0.035 -> 0.100 过冲 -> 回调 0.070；旋转靶可按 ±0.010 微调)
 low_speed_delay_time: 0.065 # s (原 0.030 -> 0.095 过冲 -> 回调 0.065；打偏后可+0.010、打偏前可-0.010微调)
@@ -87,7 +90,7 @@ can_interface: "can0"
 com_port: "/dev/serial/by-id/usb-YueLuEmbedded_Vision_Comm_port_315D324A3034-if00"
 usb_rx_timeout_ms: 100
 usb_target_timeout_ms: 100
-# 当前固件弹速30为占位；Planner支持10..25，超范围明确使用22m/s联调假设。
+# 云台固件名义弹速已对齐实测 23m/s；Planner支持10..25，超范围兜底 23m/s。
 
 #####-----planner-----#####
 fire_thresh: 0.04 # rad (~2.3°)，放行高速移动靶加减速，仅在小陀螺切板大跳变时停火

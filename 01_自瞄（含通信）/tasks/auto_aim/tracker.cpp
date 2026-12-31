@@ -270,9 +270,10 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   }
 
   else {
-    // 收紧初锁线速度方差(25->4, ±2m/s)，保留自转方差 25，抑制遮挡/坏板重锁首板切板假横移
-    Eigen::VectorXd P0_dig{{1, 4, 1, 4, 1, 4, 0.4, 25, 0.02, 0.02, 0.02}};
-    target_ = Target(armor, t, 0.2, 4, P0_dig);
+    // 初值半径 0.25m 兼顾实车/40x40(0.20~0.26m)与 60x60 考核靶(0.30m)；
+    // 保留收紧后的线速度方差(4)与自转方差(25)，同时收紧 l/h 初值方差防首帧掰成偏心椭圆
+    Eigen::VectorXd P0_dig{{1, 4, 1, 4, 1, 4, 0.4, 25, 0.02, 0.004, 0.004}};
+    target_ = Target(armor, t, 0.25, 4, P0_dig);
   }
 
   return true;

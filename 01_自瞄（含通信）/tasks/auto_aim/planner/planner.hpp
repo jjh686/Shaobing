@@ -44,6 +44,9 @@ private:
   double yaw_offset_;
   double pitch_offset_;
   double fire_thresh_;
+  double leaving_angle_;
+  double max_fire_armor_angle_;
+  double spin_select_speed_;
   double low_speed_delay_time_, high_speed_delay_time_, decision_speed_;
 
   TinySolver * yaw_solver_;
@@ -57,12 +60,13 @@ private:
     double yaw;
     double pitch;
     int armor_id;
+    double delta_angle;
   };
 
   int selected_armor_id_{-1};
 
   int select_armor_index(
-    const std::vector<Eigen::Vector4d> & armor_list, int preferred_id) const;
+    const Target & target, const std::vector<Eigen::Vector4d> & armor_list, int preferred_id) const;
   AimPoint aim(const Target & target, double bullet_speed, int preferred_id);
   Trajectory get_trajectory(Target & target, double yaw0, double bullet_speed);
 };

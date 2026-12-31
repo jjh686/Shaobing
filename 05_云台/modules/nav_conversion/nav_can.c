@@ -26,7 +26,7 @@ static bool command_ok(const rm_command_t *c)
 {
     uint8_t test[RM_FRAME_SIZE];
     return c && c->route==2 && rm_encode_command(c,test) &&
-        c->ttl_ms<=NC_MAX_TTL_MS && hypotf(c->vx,c->vy)<=0.300001f && fabsf(c->wz)<=0.500001f;
+        c->ttl_ms<=NC_MAX_TTL_MS && hypotf(c->vx,c->vy)<=20.0f && fabsf(c->wz)<=32.0f;
 }
 static void velocity(uint8_t *p,float vx,float vy,float wz,bool feedback)
 {

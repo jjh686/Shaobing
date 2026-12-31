@@ -45,7 +45,7 @@ const std::string keys =
   "{usb            | false             | 接入C板USB SP姿态与目标控制，不发送开火请求}"
   "{usb-check      | 0                 | 只接收SP状态的秒数，不启动相机或发送数据}"
   // [USB_SP 修改 结束]
-  "{bullet-speed   | 22                | MPC预览使用的假定弹速(m/s)，范围10到25}"
+  "{bullet-speed   | 23                | MPC预览使用的假定弹速(m/s)，范围10到25}"
   "{snapshot-dir   | logs/live_auto_aim | 输入图像、重投影和元数据保存目录}"
   "{start-index s  | 0                 | 视频起始帧下标    }"
   "{end-index e    | 0                 | 视频结束帧下标    }"
