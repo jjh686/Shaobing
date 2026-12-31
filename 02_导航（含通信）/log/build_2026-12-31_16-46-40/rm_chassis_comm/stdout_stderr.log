@@ -1,0 +1,81 @@
+-- Found ament_cmake: 1.3.14 (/opt/ros/humble/share/ament_cmake/cmake)
+-- Override CMake install command with custom implementation using symlinks instead of copying resources
+-- Found rclcpp: 16.0.21 (/opt/ros/humble/share/rclcpp/cmake)
+-- Found rosidl_generator_c: 3.1.9 (/opt/ros/humble/share/rosidl_generator_c/cmake)
+-- Found rosidl_adapter: 3.1.9 (/opt/ros/humble/share/rosidl_adapter/cmake)
+-- Found rosidl_generator_cpp: 3.1.9 (/opt/ros/humble/share/rosidl_generator_cpp/cmake)
+-- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+-- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+-- Found rmw_implementation_cmake: 6.1.4 (/opt/ros/humble/share/rmw_implementation_cmake/cmake)
+-- Found rmw_fastrtps_cpp: 6.2.10 (/opt/ros/humble/share/rmw_fastrtps_cpp/cmake)
+-- Using RMW implementation 'rmw_fastrtps_cpp' as default
+-- Found geometry_msgs: 4.9.2 (/opt/ros/humble/share/geometry_msgs/cmake)
+-- Found std_srvs: 4.9.2 (/opt/ros/humble/share/std_srvs/cmake)
+-- Found diagnostic_msgs: 4.9.2 (/opt/ros/humble/share/diagnostic_msgs/cmake)
+-- Found sensor_msgs: 4.9.2 (/opt/ros/humble/share/sensor_msgs/cmake)
+-- Found tf2_ros: 0.25.24 (/opt/ros/humble/share/tf2_ros/cmake)
+-- Configuring done
+-- Generating done
+-- Build files have been written to: /home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm
+Consolidate compiler generated dependencies of target chassis_protocol
+Consolidate compiler generated dependencies of target sentry_frame_bridge
+[  8%] Building C object CMakeFiles/chassis_protocol.dir/firmware/can_transport.c.o
+[ 41%] Building C object CMakeFiles/chassis_protocol.dir/firmware/mcu_link.c.o
+[ 41%] Building C object CMakeFiles/chassis_protocol.dir/方案/底盘通信（USB经云台CAN转发）/gimbal_can.c.o
+[ 41%] Building C object CMakeFiles/chassis_protocol.dir/src/protocol.c.o
+[ 41%] Building C object CMakeFiles/chassis_protocol.dir/src/gimbal_protocol.c.o
+[ 50%] Building C object CMakeFiles/chassis_protocol.dir/firmware/basic_framework_port.c.o
+[ 58%] Building C object CMakeFiles/chassis_protocol.dir/方案/底盘通信（USB直连底盘板）/direct_usb.c.o
+[ 66%] Building CXX object CMakeFiles/sentry_frame_bridge.dir/src/sentry_frame_bridge.cpp.o
+[ 75%] Linking C static library libchassis_protocol.a
+[ 75%] Built target chassis_protocol
+Consolidate compiler generated dependencies of target chassis_node
+[ 83%] Building CXX object CMakeFiles/chassis_node.dir/src/chassis_node.cpp.o
+[ 91%] Linking CXX executable sentry_frame_bridge
+[ 91%] Built target sentry_frame_bridge
+[100%] Linking CXX executable chassis_node
+[100%] Built target chassis_node
+-- Install configuration: "Release"
+-- Execute custom install script
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/lib/rm_chassis_comm/chassis_node
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/lib/rm_chassis_comm/sentry_frame_bridge
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/launch/chassis_navigation.launch.py
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/launch/sentry_reality.launch.py
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/launch/底盘通信（USB直连底盘板）.launch.py
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/launch/底盘通信（USB经云台CAN转发）.launch.py
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/config/chassis.yaml
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/config/sentry_real.yaml
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/方案/底盘通信（USB直连底盘板）/direct_usb.c
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/方案/底盘通信（USB直连底盘板）/direct_usb.h
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/方案/底盘通信（USB直连底盘板）/接入说明.md
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/方案/底盘通信（USB经云台CAN转发）/gimbal_can.c
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/方案/底盘通信（USB经云台CAN转发）/gimbal_can.h
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/方案/底盘通信（USB经云台CAN转发）/接入说明.md
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/basic_framework_port.h
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/can_transport.h
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/frame_math.hpp
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/gimbal_clock.hpp
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/gimbal_protocol.h
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/mcu_link.h
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/protocol.h
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/stream_mux.hpp
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/README.md
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/PROTOCOL.md
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/SENTRY_ARCHITECTURE.md
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/VALIDATION.md
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/LICENSE
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/ament_index/resource_index/package_run_dependencies/rm_chassis_comm
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/ament_index/resource_index/parent_prefix_path/rm_chassis_comm
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/environment/ament_prefix_path.sh
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/environment/ament_prefix_path.dsv
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/environment/path.sh
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/environment/path.dsv
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/local_setup.bash
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/local_setup.sh
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/local_setup.zsh
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/local_setup.dsv
+-- Symlinking: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/package.dsv
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/ament_index/resource_index/packages/rm_chassis_comm
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/cmake/rm_chassis_commConfig.cmake
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/cmake/rm_chassis_commConfig-version.cmake
+-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/package.xml

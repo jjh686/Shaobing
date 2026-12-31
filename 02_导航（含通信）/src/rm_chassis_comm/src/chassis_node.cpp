@@ -138,7 +138,7 @@ private:
       std::chrono::duration_cast<std::chrono::milliseconds>(now-*feedback_time_).count()>=feedback_ms_)return false;
     if(require_gimbal_&&!gimbalFresh(now))return false;
     if(require_frame_&&(!frame_ready_||!frame_received_||now-*frame_received_>=std::chrono::milliseconds(frame_ms_)))return false;
-    const auto forbidden=RM_STATUS_ESTOP|RM_STATUS_MANUAL;
+    const auto forbidden=RM_STATUS_ESTOP|RM_STATUS_MANUAL|RM_STATUS_TIMEOUT;
     return feedback_.route==route_&&feedback_.session==session_&&
       (feedback_.status&RM_STATUS_READY)&&(feedback_.status&RM_STATUS_ACK_VALID)&&
       !(feedback_.status&forbidden)&&feedback_.fault_mask==0&&stop_ack_seen_;
@@ -377,6 +377,7 @@ private:
     add("require_pitch_joint",require_pitch_?"true":"false");
     add("require_frame_ready",require_frame_?"true":"false");
     add("session",std::to_string(session_));add("fault_mask",have_feedback_?std::to_string(feedback_.fault_mask):"unknown");
+    add("feedback_status",have_feedback_?std::to_string(feedback_.status):"unknown");
     add("received_bytes",std::to_string(received_bytes_));
     add("decoded_feedback",std::to_string(decoded_feedback_));
     add("decoded_gimbal",std::to_string(decoded_gimbal_));

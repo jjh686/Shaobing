@@ -1,0 +1,291 @@
+[0.000000] (-) TimerEvent: {}
+[0.000047] (-) JobUnselected: {'identifier': 'fake_vel_transform'}
+[0.000062] (-) JobUnselected: {'identifier': 'goal_approach_controller'}
+[0.000072] (-) JobUnselected: {'identifier': 'ign_sim_pointcloud_tool'}
+[0.000082] (-) JobUnselected: {'identifier': 'loam_interface'}
+[0.000089] (-) JobUnselected: {'identifier': 'pb2025_nav_bringup'}
+[0.000097] (-) JobUnselected: {'identifier': 'pb2025_sentry_nav'}
+[0.000105] (-) JobUnselected: {'identifier': 'pb_nav2_plugins'}
+[0.000113] (-) JobUnselected: {'identifier': 'pb_omni_pid_pursuit_controller'}
+[0.000121] (-) JobUnselected: {'identifier': 'pb_teleop_twist_joy'}
+[0.000129] (-) JobUnselected: {'identifier': 'point_lio'}
+[0.000136] (-) JobUnselected: {'identifier': 'pointcloud_to_laserscan'}
+[0.000144] (-) JobUnselected: {'identifier': 'rm_live_nav'}
+[0.000152] (-) JobUnselected: {'identifier': 'sensor_scan_generation'}
+[0.000159] (-) JobUnselected: {'identifier': 'small_gicp_relocalization'}
+[0.000167] (-) JobUnselected: {'identifier': 'terrain_analysis'}
+[0.000174] (-) JobUnselected: {'identifier': 'terrain_analysis_ext'}
+[0.000182] (-) JobUnselected: {'identifier': 'waypoint_editor'}
+[0.000191] (rm_chassis_comm) JobQueued: {'identifier': 'rm_chassis_comm', 'dependencies': OrderedDict([('fake_vel_transform', '/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform'), ('ign_sim_pointcloud_tool', '/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool'), ('loam_interface', '/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface'), ('pb_nav2_plugins', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins'), ('pb_omni_pid_pursuit_controller', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller'), ('pb_teleop_twist_joy', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy'), ('point_lio', '/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio'), ('pointcloud_to_laserscan', '/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan'), ('sensor_scan_generation', '/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation'), ('small_gicp_relocalization', '/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization'), ('terrain_analysis', '/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis'), ('terrain_analysis_ext', '/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis_ext'), ('pb2025_sentry_nav', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_sentry_nav'), ('pb2025_nav_bringup', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_nav_bringup')])}
+[0.000601] (rm_chassis_comm) JobStarted: {'identifier': 'rm_chassis_comm'}
+[0.030549] (rm_chassis_comm) JobProgress: {'identifier': 'rm_chassis_comm', 'progress': 'cmake'}
+[0.031707] (rm_chassis_comm) Command: {'cmd': ['/usr/bin/cmake', '/home/wangjiaming/文档/GitHub/RM_11_13/02_导航（含通信）/src/rm_chassis_comm', '-DCMAKE_INSTALL_PREFIX=/home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm'], 'cwd': '/home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm', 'env': OrderedDict([('LANGUAGE', 'zh_CN:zh'), ('USER', 'wangjiaming'), ('SSH_CLIENT', '192.168.43.4 56857 22'), ('XDG_SESSION_TYPE', 'tty'), ('SHLVL', '1'), ('LD_LIBRARY_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform/lib:/opt/ros/humble/opt/rviz_ogre_vendor/lib:/opt/ros/humble/lib/x86_64-linux-gnu:/opt/ros/humble/lib'), ('MOTD_SHOWN', 'pam'), ('HOME', '/home/wangjiaming'), ('OLDPWD', '/home/wangjiaming'), ('ROS_PYTHON_VERSION', '3'), ('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/run/user/1000/bus'), ('ROS_DISTRO', 'humble'), ('LOGNAME', 'wangjiaming'), ('_', '/usr/bin/colcon'), ('ROS_VERSION', '2'), ('XDG_SESSION_CLASS', 'user'), ('XDG_SESSION_ID', '88'), ('ROS_LOCALHOST_ONLY', '0'), ('PATH', '/opt/ros/humble/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin'), ('XDG_RUNTIME_DIR', '/run/user/1000'), ('LANG', 'zh_CN.UTF-8'), ('AMENT_PREFIX_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_nav_bringup:/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_sentry_nav:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis_ext:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis:/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan:/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform:/opt/ros/humble'), ('SHELL', '/bin/bash'), ('PWD', '/home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm'), ('SSH_CONNECTION', '192.168.43.4 56857 192.168.43.3 22'), ('PYTHONPATH', '/opt/ros/humble/lib/python3.10/site-packages:/opt/ros/humble/local/lib/python3.10/dist-packages'), ('COLCON', '1'), ('CMAKE_PREFIX_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_nav_bringup:/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_sentry_nav:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis_ext:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis:/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan:/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform:/opt/ros/humble')]), 'shell': False}
+[0.046642] (rm_chassis_comm) StdoutLine: {'line': b'-- Found ament_cmake: 1.3.14 (/opt/ros/humble/share/ament_cmake/cmake)\n'}
+[0.099857] (-) TimerEvent: {}
+[0.131314] (rm_chassis_comm) StdoutLine: {'line': b'-- Override CMake install command with custom implementation using symlinks instead of copying resources\n'}
+[0.142891] (rm_chassis_comm) StdoutLine: {'line': b'-- Found rclcpp: 16.0.21 (/opt/ros/humble/share/rclcpp/cmake)\n'}
+[0.168364] (rm_chassis_comm) StdoutLine: {'line': b'-- Found rosidl_generator_c: 3.1.9 (/opt/ros/humble/share/rosidl_generator_c/cmake)\n'}
+[0.170675] (rm_chassis_comm) StdoutLine: {'line': b'-- Found rosidl_adapter: 3.1.9 (/opt/ros/humble/share/rosidl_adapter/cmake)\n'}
+[0.176076] (rm_chassis_comm) StdoutLine: {'line': b'-- Found rosidl_generator_cpp: 3.1.9 (/opt/ros/humble/share/rosidl_generator_cpp/cmake)\n'}
+[0.184020] (rm_chassis_comm) StdoutLine: {'line': b'-- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c\n'}
+[0.194341] (rm_chassis_comm) StdoutLine: {'line': b'-- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp\n'}
+[0.199937] (-) TimerEvent: {}
+[0.222323] (rm_chassis_comm) StdoutLine: {'line': b'-- Found rmw_implementation_cmake: 6.1.4 (/opt/ros/humble/share/rmw_implementation_cmake/cmake)\n'}
+[0.223977] (rm_chassis_comm) StdoutLine: {'line': b'-- Found rmw_fastrtps_cpp: 6.2.10 (/opt/ros/humble/share/rmw_fastrtps_cpp/cmake)\n'}
+[0.300067] (-) TimerEvent: {}
+[0.301069] (rm_chassis_comm) StdoutLine: {'line': b"-- Using RMW implementation 'rmw_fastrtps_cpp' as default\n"}
+[0.343836] (rm_chassis_comm) StdoutLine: {'line': b'-- Found geometry_msgs: 4.9.2 (/opt/ros/humble/share/geometry_msgs/cmake)\n'}
+[0.352653] (rm_chassis_comm) StdoutLine: {'line': b'-- Found std_srvs: 4.9.2 (/opt/ros/humble/share/std_srvs/cmake)\n'}
+[0.359211] (rm_chassis_comm) StdoutLine: {'line': b'-- Found diagnostic_msgs: 4.9.2 (/opt/ros/humble/share/diagnostic_msgs/cmake)\n'}
+[0.368286] (rm_chassis_comm) StdoutLine: {'line': b'-- Found sensor_msgs: 4.9.2 (/opt/ros/humble/share/sensor_msgs/cmake)\n'}
+[0.380045] (rm_chassis_comm) StdoutLine: {'line': b'-- Found tf2_ros: 0.25.24 (/opt/ros/humble/share/tf2_ros/cmake)\n'}
+[0.400126] (-) TimerEvent: {}
+[0.490798] (rm_chassis_comm) StdoutLine: {'line': b'-- Configuring done\n'}
+[0.500227] (-) TimerEvent: {}
+[0.503925] (rm_chassis_comm) StdoutLine: {'line': b'-- Generating done\n'}
+[0.508168] (rm_chassis_comm) StdoutLine: {'line': b'-- Build files have been written to: /home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm\n'}
+[0.513673] (rm_chassis_comm) CommandEnded: {'returncode': 0}
+[0.514854] (rm_chassis_comm) JobProgress: {'identifier': 'rm_chassis_comm', 'progress': 'build'}
+[0.514953] (rm_chassis_comm) Command: {'cmd': ['/usr/bin/cmake', '--build', '/home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm', '--', '-j8', '-l8'], 'cwd': '/home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm', 'env': OrderedDict([('LANGUAGE', 'zh_CN:zh'), ('USER', 'wangjiaming'), ('SSH_CLIENT', '192.168.43.4 56857 22'), ('XDG_SESSION_TYPE', 'tty'), ('SHLVL', '1'), ('LD_LIBRARY_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform/lib:/opt/ros/humble/opt/rviz_ogre_vendor/lib:/opt/ros/humble/lib/x86_64-linux-gnu:/opt/ros/humble/lib'), ('MOTD_SHOWN', 'pam'), ('HOME', '/home/wangjiaming'), ('OLDPWD', '/home/wangjiaming'), ('ROS_PYTHON_VERSION', '3'), ('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/run/user/1000/bus'), ('ROS_DISTRO', 'humble'), ('LOGNAME', 'wangjiaming'), ('_', '/usr/bin/colcon'), ('ROS_VERSION', '2'), ('XDG_SESSION_CLASS', 'user'), ('XDG_SESSION_ID', '88'), ('ROS_LOCALHOST_ONLY', '0'), ('PATH', '/opt/ros/humble/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin'), ('XDG_RUNTIME_DIR', '/run/user/1000'), ('LANG', 'zh_CN.UTF-8'), ('AMENT_PREFIX_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_nav_bringup:/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_sentry_nav:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis_ext:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis:/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan:/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform:/opt/ros/humble'), ('SHELL', '/bin/bash'), ('PWD', '/home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm'), ('SSH_CONNECTION', '192.168.43.4 56857 192.168.43.3 22'), ('PYTHONPATH', '/opt/ros/humble/lib/python3.10/site-packages:/opt/ros/humble/local/lib/python3.10/dist-packages'), ('COLCON', '1'), ('CMAKE_PREFIX_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_nav_bringup:/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_sentry_nav:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis_ext:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis:/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan:/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform:/opt/ros/humble')]), 'shell': False}
+[0.545429] (rm_chassis_comm) StdoutLine: {'line': b'Consolidate compiler generated dependencies of target chassis_protocol\n'}
+[0.545933] (rm_chassis_comm) StdoutLine: {'line': b'Consolidate compiler generated dependencies of target sentry_frame_bridge\n'}
+[0.556232] (rm_chassis_comm) StdoutLine: {'line': b'[  8%] Building C object CMakeFiles/chassis_protocol.dir/firmware/can_transport.c.o\n'}
+[0.556414] (rm_chassis_comm) StdoutLine: {'line': b'[ 41%] Building C object CMakeFiles/chassis_protocol.dir/firmware/mcu_link.c.o\n'}
+[0.556470] (rm_chassis_comm) StdoutLine: {'line': b'[ 41%] Building C object CMakeFiles/chassis_protocol.dir/\xe6\x96\xb9\xe6\xa1\x88/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\xbb\x8f\xe4\xba\x91\xe5\x8f\xb0CAN\xe8\xbd\xac\xe5\x8f\x91\xef\xbc\x89/gimbal_can.c.o\n'}
+[0.556522] (rm_chassis_comm) StdoutLine: {'line': b'[ 41%] Building C object CMakeFiles/chassis_protocol.dir/src/protocol.c.o\n'}
+[0.556560] (rm_chassis_comm) StdoutLine: {'line': b'[ 41%] Building C object CMakeFiles/chassis_protocol.dir/src/gimbal_protocol.c.o\n'}
+[0.556891] (rm_chassis_comm) StdoutLine: {'line': b'[ 50%] Building C object CMakeFiles/chassis_protocol.dir/firmware/basic_framework_port.c.o\n'}
+[0.556990] (rm_chassis_comm) StdoutLine: {'line': b'[ 58%] Building C object CMakeFiles/chassis_protocol.dir/\xe6\x96\xb9\xe6\xa1\x88/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\x9b\xb4\xe8\xbf\x9e\xe5\xba\x95\xe7\x9b\x98\xe6\x9d\xbf\xef\xbc\x89/direct_usb.c.o\n'}
+[0.570606] (rm_chassis_comm) StdoutLine: {'line': b'[ 66%] Building CXX object CMakeFiles/sentry_frame_bridge.dir/src/sentry_frame_bridge.cpp.o\n'}
+[0.601348] (-) TimerEvent: {}
+[0.701527] (-) TimerEvent: {}
+[0.713517] (rm_chassis_comm) StdoutLine: {'line': b'[ 75%] Linking C static library libchassis_protocol.a\n'}
+[0.760011] (rm_chassis_comm) StdoutLine: {'line': b'[ 75%] Built target chassis_protocol\n'}
+[0.769920] (rm_chassis_comm) StdoutLine: {'line': b'Consolidate compiler generated dependencies of target chassis_node\n'}
+[0.781217] (rm_chassis_comm) StdoutLine: {'line': b'[ 83%] Building CXX object CMakeFiles/chassis_node.dir/src/chassis_node.cpp.o\n'}
+[0.801628] (-) TimerEvent: {}
+[0.901775] (-) TimerEvent: {}
+[1.001953] (-) TimerEvent: {}
+[1.102150] (-) TimerEvent: {}
+[1.202328] (-) TimerEvent: {}
+[1.302501] (-) TimerEvent: {}
+[1.402680] (-) TimerEvent: {}
+[1.502838] (-) TimerEvent: {}
+[1.603008] (-) TimerEvent: {}
+[1.703193] (-) TimerEvent: {}
+[1.803418] (-) TimerEvent: {}
+[1.903603] (-) TimerEvent: {}
+[2.003801] (-) TimerEvent: {}
+[2.104023] (-) TimerEvent: {}
+[2.204221] (-) TimerEvent: {}
+[2.304418] (-) TimerEvent: {}
+[2.404586] (-) TimerEvent: {}
+[2.504778] (-) TimerEvent: {}
+[2.604938] (-) TimerEvent: {}
+[2.705126] (-) TimerEvent: {}
+[2.805305] (-) TimerEvent: {}
+[2.905488] (-) TimerEvent: {}
+[3.005667] (-) TimerEvent: {}
+[3.105852] (-) TimerEvent: {}
+[3.206046] (-) TimerEvent: {}
+[3.306242] (-) TimerEvent: {}
+[3.406426] (-) TimerEvent: {}
+[3.506605] (-) TimerEvent: {}
+[3.606789] (-) TimerEvent: {}
+[3.706978] (-) TimerEvent: {}
+[3.807166] (-) TimerEvent: {}
+[3.907308] (-) TimerEvent: {}
+[4.007490] (-) TimerEvent: {}
+[4.107688] (-) TimerEvent: {}
+[4.207909] (-) TimerEvent: {}
+[4.308129] (-) TimerEvent: {}
+[4.408339] (-) TimerEvent: {}
+[4.508564] (-) TimerEvent: {}
+[4.608778] (-) TimerEvent: {}
+[4.708993] (-) TimerEvent: {}
+[4.809201] (-) TimerEvent: {}
+[4.909428] (-) TimerEvent: {}
+[5.009636] (-) TimerEvent: {}
+[5.109840] (-) TimerEvent: {}
+[5.210047] (-) TimerEvent: {}
+[5.310257] (-) TimerEvent: {}
+[5.410475] (-) TimerEvent: {}
+[5.510685] (-) TimerEvent: {}
+[5.610898] (-) TimerEvent: {}
+[5.711096] (-) TimerEvent: {}
+[5.811306] (-) TimerEvent: {}
+[5.911511] (-) TimerEvent: {}
+[6.011717] (-) TimerEvent: {}
+[6.111926] (-) TimerEvent: {}
+[6.212135] (-) TimerEvent: {}
+[6.312380] (-) TimerEvent: {}
+[6.412606] (-) TimerEvent: {}
+[6.512831] (-) TimerEvent: {}
+[6.613046] (-) TimerEvent: {}
+[6.713269] (-) TimerEvent: {}
+[6.813490] (-) TimerEvent: {}
+[6.913700] (-) TimerEvent: {}
+[7.013913] (-) TimerEvent: {}
+[7.114123] (-) TimerEvent: {}
+[7.214324] (-) TimerEvent: {}
+[7.314538] (-) TimerEvent: {}
+[7.414761] (-) TimerEvent: {}
+[7.514966] (-) TimerEvent: {}
+[7.615165] (-) TimerEvent: {}
+[7.715325] (-) TimerEvent: {}
+[7.815524] (-) TimerEvent: {}
+[7.915727] (-) TimerEvent: {}
+[8.015936] (-) TimerEvent: {}
+[8.116146] (-) TimerEvent: {}
+[8.216357] (-) TimerEvent: {}
+[8.316563] (-) TimerEvent: {}
+[8.416766] (-) TimerEvent: {}
+[8.516959] (-) TimerEvent: {}
+[8.617169] (-) TimerEvent: {}
+[8.717363] (-) TimerEvent: {}
+[8.817563] (-) TimerEvent: {}
+[8.917758] (-) TimerEvent: {}
+[9.017950] (-) TimerEvent: {}
+[9.118147] (-) TimerEvent: {}
+[9.218370] (-) TimerEvent: {}
+[9.318584] (-) TimerEvent: {}
+[9.418796] (-) TimerEvent: {}
+[9.519008] (-) TimerEvent: {}
+[9.619217] (-) TimerEvent: {}
+[9.719442] (-) TimerEvent: {}
+[9.819646] (-) TimerEvent: {}
+[9.919843] (-) TimerEvent: {}
+[10.020047] (-) TimerEvent: {}
+[10.120248] (-) TimerEvent: {}
+[10.220459] (-) TimerEvent: {}
+[10.320656] (-) TimerEvent: {}
+[10.420864] (-) TimerEvent: {}
+[10.521059] (-) TimerEvent: {}
+[10.621260] (-) TimerEvent: {}
+[10.721479] (-) TimerEvent: {}
+[10.821679] (-) TimerEvent: {}
+[10.921879] (-) TimerEvent: {}
+[11.022086] (-) TimerEvent: {}
+[11.122314] (-) TimerEvent: {}
+[11.222509] (-) TimerEvent: {}
+[11.322682] (-) TimerEvent: {}
+[11.422864] (-) TimerEvent: {}
+[11.523035] (-) TimerEvent: {}
+[11.623229] (-) TimerEvent: {}
+[11.723393] (-) TimerEvent: {}
+[11.823573] (-) TimerEvent: {}
+[11.923755] (-) TimerEvent: {}
+[12.023924] (-) TimerEvent: {}
+[12.124075] (-) TimerEvent: {}
+[12.224234] (-) TimerEvent: {}
+[12.324407] (-) TimerEvent: {}
+[12.424591] (-) TimerEvent: {}
+[12.524776] (-) TimerEvent: {}
+[12.624930] (-) TimerEvent: {}
+[12.725082] (-) TimerEvent: {}
+[12.825230] (-) TimerEvent: {}
+[12.925386] (-) TimerEvent: {}
+[13.025535] (-) TimerEvent: {}
+[13.125711] (-) TimerEvent: {}
+[13.225866] (-) TimerEvent: {}
+[13.326022] (-) TimerEvent: {}
+[13.426183] (-) TimerEvent: {}
+[13.526347] (-) TimerEvent: {}
+[13.626493] (-) TimerEvent: {}
+[13.726652] (-) TimerEvent: {}
+[13.826813] (-) TimerEvent: {}
+[13.926972] (-) TimerEvent: {}
+[13.970001] (rm_chassis_comm) StdoutLine: {'line': b'[ 91%] Linking CXX executable sentry_frame_bridge\n'}
+[14.027081] (-) TimerEvent: {}
+[14.127261] (-) TimerEvent: {}
+[14.157992] (rm_chassis_comm) StdoutLine: {'line': b'[ 91%] Built target sentry_frame_bridge\n'}
+[14.227355] (-) TimerEvent: {}
+[14.327516] (-) TimerEvent: {}
+[14.427671] (-) TimerEvent: {}
+[14.527829] (-) TimerEvent: {}
+[14.628017] (-) TimerEvent: {}
+[14.728181] (-) TimerEvent: {}
+[14.828341] (-) TimerEvent: {}
+[14.928498] (-) TimerEvent: {}
+[15.028677] (-) TimerEvent: {}
+[15.128876] (-) TimerEvent: {}
+[15.229051] (-) TimerEvent: {}
+[15.329322] (-) TimerEvent: {}
+[15.429482] (-) TimerEvent: {}
+[15.529634] (-) TimerEvent: {}
+[15.629786] (-) TimerEvent: {}
+[15.729938] (-) TimerEvent: {}
+[15.830091] (-) TimerEvent: {}
+[15.930243] (-) TimerEvent: {}
+[16.030404] (-) TimerEvent: {}
+[16.130559] (-) TimerEvent: {}
+[16.230713] (-) TimerEvent: {}
+[16.330871] (-) TimerEvent: {}
+[16.431063] (-) TimerEvent: {}
+[16.531224] (-) TimerEvent: {}
+[16.631408] (-) TimerEvent: {}
+[16.731575] (-) TimerEvent: {}
+[16.831747] (-) TimerEvent: {}
+[16.931914] (-) TimerEvent: {}
+[17.032091] (-) TimerEvent: {}
+[17.132244] (-) TimerEvent: {}
+[17.232418] (-) TimerEvent: {}
+[17.332586] (-) TimerEvent: {}
+[17.432742] (-) TimerEvent: {}
+[17.532920] (-) TimerEvent: {}
+[17.633123] (-) TimerEvent: {}
+[17.733316] (-) TimerEvent: {}
+[17.733553] (rm_chassis_comm) StdoutLine: {'line': b'[100%] Linking CXX executable chassis_node\n'}
+[17.833430] (-) TimerEvent: {}
+[17.913931] (rm_chassis_comm) StdoutLine: {'line': b'[100%] Built target chassis_node\n'}
+[17.921530] (rm_chassis_comm) CommandEnded: {'returncode': 0}
+[17.921933] (rm_chassis_comm) JobProgress: {'identifier': 'rm_chassis_comm', 'progress': 'install'}
+[17.927399] (rm_chassis_comm) Command: {'cmd': ['/usr/bin/cmake', '--install', '/home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm'], 'cwd': '/home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm', 'env': OrderedDict([('LANGUAGE', 'zh_CN:zh'), ('USER', 'wangjiaming'), ('SSH_CLIENT', '192.168.43.4 56857 22'), ('XDG_SESSION_TYPE', 'tty'), ('SHLVL', '1'), ('LD_LIBRARY_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool/lib:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform/lib:/opt/ros/humble/opt/rviz_ogre_vendor/lib:/opt/ros/humble/lib/x86_64-linux-gnu:/opt/ros/humble/lib'), ('MOTD_SHOWN', 'pam'), ('HOME', '/home/wangjiaming'), ('OLDPWD', '/home/wangjiaming'), ('ROS_PYTHON_VERSION', '3'), ('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/run/user/1000/bus'), ('ROS_DISTRO', 'humble'), ('LOGNAME', 'wangjiaming'), ('_', '/usr/bin/colcon'), ('ROS_VERSION', '2'), ('XDG_SESSION_CLASS', 'user'), ('XDG_SESSION_ID', '88'), ('ROS_LOCALHOST_ONLY', '0'), ('PATH', '/opt/ros/humble/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin'), ('XDG_RUNTIME_DIR', '/run/user/1000'), ('LANG', 'zh_CN.UTF-8'), ('AMENT_PREFIX_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_nav_bringup:/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_sentry_nav:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis_ext:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis:/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan:/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform:/opt/ros/humble'), ('SHELL', '/bin/bash'), ('PWD', '/home/wangjiaming/.cache/rm_sentry_nav/build/rm_chassis_comm'), ('SSH_CONNECTION', '192.168.43.4 56857 192.168.43.3 22'), ('PYTHONPATH', '/opt/ros/humble/lib/python3.10/site-packages:/opt/ros/humble/local/lib/python3.10/dist-packages'), ('COLCON', '1'), ('CMAKE_PREFIX_PATH', '/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_nav_bringup:/home/wangjiaming/.cache/rm_sentry_nav/install/pb2025_sentry_nav:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis_ext:/home/wangjiaming/.cache/rm_sentry_nav/install/terrain_analysis:/home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization:/home/wangjiaming/.cache/rm_sentry_nav/install/sensor_scan_generation:/home/wangjiaming/.cache/rm_sentry_nav/install/pointcloud_to_laserscan:/home/wangjiaming/.cache/rm_sentry_nav/install/point_lio:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_teleop_twist_joy:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_omni_pid_pursuit_controller:/home/wangjiaming/.cache/rm_sentry_nav/install/pb_nav2_plugins:/home/wangjiaming/.cache/rm_sentry_nav/install/loam_interface:/home/wangjiaming/.cache/rm_sentry_nav/install/ign_sim_pointcloud_tool:/home/wangjiaming/.cache/rm_sentry_nav/install/fake_vel_transform:/opt/ros/humble')]), 'shell': False}
+[17.932718] (rm_chassis_comm) StdoutLine: {'line': b'-- Install configuration: "Release"\n'}
+[17.933042] (rm_chassis_comm) StdoutLine: {'line': b'-- Execute custom install script\n'}
+[17.933207] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/lib/rm_chassis_comm/chassis_node\n'}
+[17.933392] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/lib/rm_chassis_comm/sentry_frame_bridge\n'}
+[17.933429] (-) TimerEvent: {}
+[17.933837] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/launch/chassis_navigation.launch.py\n'}
+[17.933939] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/launch/sentry_reality.launch.py\n'}
+[17.934071] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/launch/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\x9b\xb4\xe8\xbf\x9e\xe5\xba\x95\xe7\x9b\x98\xe6\x9d\xbf\xef\xbc\x89.launch.py\n'}
+[17.934238] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/launch/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\xbb\x8f\xe4\xba\x91\xe5\x8f\xb0CAN\xe8\xbd\xac\xe5\x8f\x91\xef\xbc\x89.launch.py\n'}
+[17.934451] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/config/chassis.yaml\n'}
+[17.934544] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/config/sentry_real.yaml\n'}
+[17.934806] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/\xe6\x96\xb9\xe6\xa1\x88/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\x9b\xb4\xe8\xbf\x9e\xe5\xba\x95\xe7\x9b\x98\xe6\x9d\xbf\xef\xbc\x89/direct_usb.c\n'}
+[17.934902] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/\xe6\x96\xb9\xe6\xa1\x88/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\x9b\xb4\xe8\xbf\x9e\xe5\xba\x95\xe7\x9b\x98\xe6\x9d\xbf\xef\xbc\x89/direct_usb.h\n'}
+[17.935002] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/\xe6\x96\xb9\xe6\xa1\x88/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\x9b\xb4\xe8\xbf\x9e\xe5\xba\x95\xe7\x9b\x98\xe6\x9d\xbf\xef\xbc\x89/\xe6\x8e\xa5\xe5\x85\xa5\xe8\xaf\xb4\xe6\x98\x8e.md\n'}
+[17.935191] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/\xe6\x96\xb9\xe6\xa1\x88/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\xbb\x8f\xe4\xba\x91\xe5\x8f\xb0CAN\xe8\xbd\xac\xe5\x8f\x91\xef\xbc\x89/gimbal_can.c\n'}
+[17.935292] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/\xe6\x96\xb9\xe6\xa1\x88/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\xbb\x8f\xe4\xba\x91\xe5\x8f\xb0CAN\xe8\xbd\xac\xe5\x8f\x91\xef\xbc\x89/gimbal_can.h\n'}
+[17.935390] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/\xe6\x96\xb9\xe6\xa1\x88/\xe5\xba\x95\xe7\x9b\x98\xe9\x80\x9a\xe4\xbf\xa1\xef\xbc\x88USB\xe7\xbb\x8f\xe4\xba\x91\xe5\x8f\xb0CAN\xe8\xbd\xac\xe5\x8f\x91\xef\xbc\x89/\xe6\x8e\xa5\xe5\x85\xa5\xe8\xaf\xb4\xe6\x98\x8e.md\n'}
+[17.935714] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/basic_framework_port.h\n'}
+[17.935790] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/can_transport.h\n'}
+[17.935881] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/frame_math.hpp\n'}
+[17.935973] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/gimbal_clock.hpp\n'}
+[17.936062] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/gimbal_protocol.h\n'}
+[17.936155] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/mcu_link.h\n'}
+[17.936247] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/protocol.h\n'}
+[17.936358] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/include/rm_chassis_comm/stream_mux.hpp\n'}
+[17.936491] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/README.md\n'}
+[17.936584] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/PROTOCOL.md\n'}
+[17.936746] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/SENTRY_ARCHITECTURE.md\n'}
+[17.936836] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/VALIDATION.md\n'}
+[17.936928] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/LICENSE\n'}
+[17.937084] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/ament_index/resource_index/package_run_dependencies/rm_chassis_comm\n'}
+[17.937245] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/ament_index/resource_index/parent_prefix_path/rm_chassis_comm\n'}
+[17.937378] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/environment/ament_prefix_path.sh\n'}
+[17.937462] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/environment/ament_prefix_path.dsv\n'}
+[17.937577] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/environment/path.sh\n'}
+[17.937661] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/environment/path.dsv\n'}
+[17.937771] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/local_setup.bash\n'}
+[17.937883] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/local_setup.sh\n'}
+[17.938069] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/local_setup.zsh\n'}
+[17.938149] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/local_setup.dsv\n'}
+[17.938211] (rm_chassis_comm) StdoutLine: {'line': b'-- Symlinking: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/package.dsv\n'}
+[17.944220] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/ament_index/resource_index/packages/rm_chassis_comm\n'}
+[17.944316] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/cmake/rm_chassis_commConfig.cmake\n'}
+[17.944397] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/cmake/rm_chassis_commConfig-version.cmake\n'}
+[17.944523] (rm_chassis_comm) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/rm_chassis_comm/share/rm_chassis_comm/package.xml\n'}
+[17.945580] (rm_chassis_comm) CommandEnded: {'returncode': 0}
+[17.957881] (rm_chassis_comm) JobEnded: {'identifier': 'rm_chassis_comm', 'rc': 0}
+[17.958177] (-) EventReactorShutdown: {}
