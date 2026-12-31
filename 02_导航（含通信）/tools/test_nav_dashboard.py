@@ -4,21 +4,26 @@
 Run with ``python3 tools/test_nav_dashboard.py`` on Ubuntu (needs numpy and
 python3-tk, but does not need ROS or a graphical display).  These tests cover
 coordinate transforms, raster compositing, state/telemetry and the synthetic
-preview feed.  Real ROS topics/TF are verified separately on the robot.
+preview feed and the waypoint action state machine.  Real ROS topics/TF and
+real Nav2 responses are still verified separately on the robot.
 """
 
 from __future__ import annotations
 
 import csv
+import importlib
 import math
 import struct
 import sys
 import tempfile
 import time
+import types
 import unittest
+import xml.etree.ElementTree as ET
 import zlib
 from dataclasses import replace
 from pathlib import Path
+from queue import SimpleQueue
 
 import numpy as np
 
@@ -349,16 +354,41 @@ class StateTests(unittest.TestCase):
 
 
 class RouteModelTests(unittest.TestCase):
-    def test_headings_follow_route_and_last_keeps_approach_heading(self):
-        poses = route_poses([(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)])
+    def test_headings_follow_route_and_final_heading_is_explicit(self):
+        poses = route_poses(
+            [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)], fallback_yaw=0.3
+        )
         self.assertEqual(len(poses), 3)
         self.assertAlmostEqual(poses[0].yaw, 0.0)
         self.assertAlmostEqual(poses[1].yaw, math.pi / 2)
-        self.assertAlmostEqual(poses[2].yaw, math.pi / 2)
+        self.assertAlmostEqual(poses[2].yaw, 0.3)
         # A single point behaves like a normal goal, keeping the robot heading.
         single = route_poses([(1.0, 2.0)], fallback_yaw=-math.pi / 2)
         self.assertEqual(single, (RoutePose(1.0, 2.0, -math.pi / 2),))
         self.assertEqual(route_poses([]), ())
+
+    def test_long_segments_are_split_without_changing_corner_or_final_headings(self):
+        poses = route_poses(
+            [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)],
+            fallback_yaw=-math.pi / 2,
+            max_segment_length=0.9,
+        )
+        # ceil(2.0 / 0.9) == 3 divisions per segment; the corner is shared.
+        self.assertEqual(len(poses), 7)
+        for first, second in zip(poses[:-1], poses[1:]):
+            self.assertLessEqual(
+                math.hypot(second.x - first.x, second.y - first.y), 0.9 + 1e-9
+            )
+        self.assertAlmostEqual(poses[-1].x, 2.0)
+        self.assertAlmostEqual(poses[-1].y, 2.0)
+        self.assertAlmostEqual(poses[-1].yaw, -math.pi / 2)
+        # Points before the corner face +x; points from the corner onwards face +y.
+        for pose in poses[:3]:
+            self.assertAlmostEqual(pose.yaw, 0.0)
+        for pose in poses[3:-1]:
+            self.assertAlmostEqual(pose.yaw, math.pi / 2)
+        with self.assertRaises(ValueError):
+            route_poses([(0.0, 0.0), (1.0, 0.0)], max_segment_length=0.0)
 
     def test_editor_validates_spacing_finite_values_and_limits(self):
         editor = RouteEditor(min_spacing_m=0.15, max_points=3)
@@ -370,6 +400,9 @@ class RouteModelTests(unittest.TestCase):
         self.assertEqual(editor.add(2.0, 2.0)[0], False)   # over limit
         self.assertAlmostEqual(editor.length, 2.0)
         self.assertEqual(len(editor.poses()), 3)
+        expanded = editor.execution_poses(fallback_yaw=0.25, max_segment_length=0.9)
+        self.assertGreaterEqual(len(expanded), len(editor.points))
+        self.assertAlmostEqual(expanded[-1].yaw, 0.25)
         self.assertTrue(editor.undo())
         self.assertEqual(len(editor.points), 2)
         editor.clear()
@@ -410,8 +443,17 @@ class RouteModelTests(unittest.TestCase):
         self.assertEqual(book.snapshot().phase, "active")
         self.assertTrue(book.update(mission_id, "succeeded", "完成", remaining=0))
         self.assertFalse(book.snapshot().busy)
+        self.assertEqual(book.snapshot().waypoint_index, 0)
         next_id = book.reserve(1, "下一趟")
         self.assertEqual(next_id, mission_id + 1)
+        self.assertTrue(
+            book.update(next_id, "active", "第 1/1 个", waypoint_index=1, remaining=1)
+        )
+        self.assertEqual(book.snapshot().waypoint_index, 1)
+        # None explicitly clears a value; omitting the argument preserves it.
+        self.assertTrue(book.update(next_id, "active", "清理距离", distance_remaining=None))
+        self.assertIsNone(book.snapshot().distance_remaining)
+        self.assertEqual(book.snapshot().waypoint_index, 1)
 
 
 class DemoFeedTests(unittest.TestCase):
@@ -471,6 +513,7 @@ class DemoFeedTests(unittest.TestCase):
         active = feed.mission_status()
         self.assertEqual(active.phase, "active")
         self.assertEqual((active.waypoint_count, active.remaining), (3, 3))
+        self.assertEqual(active.waypoint_index, 1)
         self.assertFalse(feed.send_route(poses, "map")[0])
         self.assertTrue(feed.cancel_route()[0])
         self.assertEqual(feed.mission_status().phase, "canceled")
@@ -497,7 +540,7 @@ class DashboardArgumentTests(unittest.TestCase):
         default = parse_args([])
         self.assertFalse(default.allow_goals)
         self.assertFalse(default.demo)
-        self.assertEqual(default.through_action, "/navigate_through_poses")
+        self.assertEqual(default.goal_action, "/navigate_to_pose")
         enabled = parse_args(["--allow-goals", "--demo"])
         self.assertTrue(enabled.allow_goals)
         self.assertTrue(enabled.demo)
@@ -505,25 +548,354 @@ class DashboardArgumentTests(unittest.TestCase):
         self.assertTrue(explicit_ros.ros)
         self.assertTrue(explicit_ros.allow_goals)
         self.assertFalse(explicit_ros.demo)
-        through_status = parse_args(
+        custom = parse_args(
             [
                 "--allow-goals",
-                "--action-status-topic",
-                "/navigate_through_poses/_action/status",
-                "--through-action",
-                "/navigate_through_poses",
+                "--goal-action",
+                "/custom_nav_to_pose",
             ]
         )
-        self.assertEqual(
-            through_status.action_status_topic,
-            "/navigate_through_poses/_action/status",
-        )
-        self.assertEqual(
-            through_status.through_action,
-            "/navigate_through_poses",
-        )
+        self.assertEqual(custom.goal_action, "/custom_nav_to_pose")
+        # The old CLI flag remains accepted for scripts already in use.
+        legacy = parse_args(["--through-action", "/legacy_navigate_to_pose"])
+        self.assertEqual(legacy.goal_action, "/legacy_navigate_to_pose")
         with self.assertRaises(SystemExit):
             parse_args(["--ros", "--demo"])
+
+
+class Nav2ConfigTests(unittest.TestCase):
+    def test_real_launch_uses_replanning_only_bt_without_blind_recovery(self):
+        project = TOOLS_DIR.parent
+        launch = (project / "scripts/pb_real_nav.launch.py").read_text(encoding="utf-8")
+        self.assertIn("src/rm_live_nav/config/navigate.xml", launch)
+        self.assertIn("default_nav_to_pose_bt_xml", launch)
+        tree_path = project / "src/rm_live_nav/config/navigate.xml"
+        root = ET.parse(tree_path).getroot()
+        tags = {element.tag for element in root.iter()}
+        self.assertIn("ComputePathToPose", tags)
+        self.assertIn("FollowPath", tags)
+        self.assertNotIn("BackUp", tags)
+        self.assertNotIn("RecoveryNode", tags)
+        self.assertNotIn("NavigateThroughPoses", tags)
+        # Replanning uses the live global costmap; the controller consumes the
+        # live local costmap where new obstacles are marked/cleared.
+        params = (project / "local/pb_real_nav2.yaml").read_text(encoding="utf-8")
+        for key in (
+            "static_layer, intensity_voxel_layer, inflation_layer",
+            "min_obstacle_intensity: 0.12",
+            "decayTime: 3.0",
+            "clearDyObs: false",
+            "plugin: pb_nav2_costmap_2d::IntensityVoxelLayer",
+        ):
+            self.assertIn(key, params)
+
+
+class _FakeFuture:
+    def __init__(self):
+        self._result = None
+        self._exception = None
+        self._done = False
+        self._callbacks = []
+
+    def add_done_callback(self, callback):
+        if self._done:
+            callback(self)
+        else:
+            self._callbacks.append(callback)
+
+    def set_result(self, result):
+        self._result = result
+        self._done = True
+        for callback in list(self._callbacks):
+            callback(self)
+
+    def result(self):
+        if self._exception is not None:
+            raise self._exception
+        if not self._done:
+            raise RuntimeError("future is not done")
+        return self._result
+
+
+class _FakeGoal:
+    def __init__(self):
+        self.pose = None
+
+
+class _FakeGoalHandle:
+    def __init__(self, accepted=True):
+        self.accepted = bool(accepted)
+        self.result_future = _FakeFuture()
+        self.cancel_future = _FakeFuture()
+        self.cancel_calls = 0
+        self.result_requested = False
+
+    def get_result_async(self):
+        self.result_requested = True
+        return self.result_future
+
+    def cancel_goal_async(self):
+        self.cancel_calls += 1
+        return self.cancel_future
+
+
+class _FakeGoalClient:
+    def __init__(self):
+        self.calls = []
+        self.ready = True
+
+    def server_is_ready(self):
+        return self.ready
+
+    def send_goal_async(self, goal, feedback_callback=None):
+        future = _FakeFuture()
+        self.calls.append(
+            types.SimpleNamespace(
+                goal=goal, feedback_callback=feedback_callback, future=future
+            )
+        )
+        return future
+
+
+class _FakeLogger:
+    def __getattr__(self, _name):
+        return lambda *_args, **_kwargs: None
+
+
+class _FakeNode:
+    def __init__(self):
+        self._logger = _FakeLogger()
+
+    def get_clock(self):
+        return types.SimpleNamespace(
+            now=lambda: types.SimpleNamespace(to_msg=lambda: "fake-stamp")
+        )
+
+    def get_logger(self):
+        return self._logger
+
+
+def _load_ros_feed_module():
+    """Import RosFeed without requiring a ROS installation on the dev PC."""
+    try:
+        import rclpy  # noqa: F401
+    except ModuleNotFoundError:
+        def package(name):
+            module = types.ModuleType(name)
+            module.__path__ = []
+            sys.modules[name] = module
+            return module
+
+        rclpy = package("rclpy")
+        rclpy.ok = lambda: False
+        rclpy.time = types.SimpleNamespace(Time=lambda: object())
+        qos = package("rclpy.qos")
+        qos.DurabilityPolicy = types.SimpleNamespace(
+            RELIABLE="reliable", TRANSIENT_LOCAL="transient_local", VOLATILE="volatile"
+        )
+        qos.ReliabilityPolicy = types.SimpleNamespace(RELIABLE="reliable")
+        qos.QoSProfile = lambda **_kwargs: object()
+        rclpy.qos = qos
+
+        action_msgs = package("action_msgs")
+        action_msg = package("action_msgs.msg")
+        action_msg.GoalStatus = types.SimpleNamespace(
+            STATUS_SUCCEEDED=4, STATUS_CANCELED=5, STATUS_ABORTED=6
+        )
+        action_msg.GoalStatusArray = object
+        action_msgs.msg = action_msg
+
+        nav_msgs = package("nav_msgs")
+        nav_msg = package("nav_msgs.msg")
+        nav_msg.OccupancyGrid = object
+        nav_msg.Path = object
+        nav_msgs.msg = nav_msg
+
+        tf2 = package("tf2_ros")
+        tf2.Buffer = object
+        tf2.TransformListener = object
+
+        class _StubPoseStamped:
+            def __init__(self):
+                self.header = types.SimpleNamespace(frame_id="", stamp=None)
+                self.pose = types.SimpleNamespace(
+                    position=types.SimpleNamespace(x=0.0, y=0.0, z=0.0),
+                    orientation=types.SimpleNamespace(x=0.0, y=0.0, z=0.0, w=1.0),
+                )
+
+        geometry_msgs = package("geometry_msgs")
+        geometry_msg = package("geometry_msgs.msg")
+        geometry_msg.PoseStamped = _StubPoseStamped
+        geometry_msgs.msg = geometry_msg
+    return importlib.import_module("nav_dashboard_ros")
+
+
+class RosWaypointExecutorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.module = _load_ros_feed_module()
+
+    def _make_feed(self):
+        feed = self.module.RosFeed.__new__(self.module.RosFeed)
+        state = DashboardState()
+        state.set_pose(0.0, 0.0, 0.5, time.monotonic(), stamp_ns=1)
+        feed.state = state
+        feed.writes_enabled = True
+        feed._goal_action = "/navigate_to_pose"
+        feed._mission = MissionBook()
+        feed._requests = SimpleQueue()
+        feed._goal_client = _FakeGoalClient()
+        feed._goal_type = types.SimpleNamespace(Goal=_FakeGoal)
+        feed._goal_handle = None
+        feed._active_mission = 0
+        feed._active_index = 0
+        feed._mission_poses = ()
+        feed._mission_frame = ""
+        feed._token = 0
+        feed._cancel_requested_token = 0
+        feed._server_ready = True
+        feed._node = _FakeNode()
+        return feed
+
+    def _begin(self, feed, points=None, fallback_yaw=0.5):
+        points = points or [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]
+        poses = route_poses(points, fallback_yaw=fallback_yaw)
+        ok, message = feed.send_route(poses, "map")
+        self.assertTrue(ok, message)
+        feed._drain_requests()
+        self.assertEqual(len(feed._goal_client.calls), 1)
+        return poses
+
+    @staticmethod
+    def _result(status, error=""):
+        return types.SimpleNamespace(
+            status=status, result=types.SimpleNamespace(error_msg=error)
+        )
+
+    @staticmethod
+    def _feedback(distance=None, recoveries=0):
+        feedback = types.SimpleNamespace(number_of_recoveries=recoveries)
+        if distance is not None:
+            feedback.distance_remaining = distance
+        return types.SimpleNamespace(feedback=feedback)
+
+    def test_single_goals_are_sent_in_order_with_orientation_and_progress(self):
+        feed = self._make_feed()
+        poses = self._begin(feed)
+        self.assertEqual(feed.mission_status().phase, "sending")
+        self.assertEqual(feed.mission_status().waypoint_index, 1)
+        first = feed._goal_client.calls[0]
+        self.assertAlmostEqual(first.goal.pose.pose.position.x, poses[0].x)
+        self.assertAlmostEqual(first.goal.pose.pose.position.y, poses[0].y)
+        self.assertAlmostEqual(first.goal.pose.pose.orientation.z, math.sin(0.0))
+        self.assertAlmostEqual(first.goal.pose.pose.orientation.w, math.cos(0.0))
+        self.assertEqual(first.goal.pose.header.frame_id, "map")
+
+        handle = _FakeGoalHandle()
+        first.future.set_result(handle)
+        self.assertTrue(handle.result_requested)
+        status = feed.mission_status()
+        self.assertEqual((status.phase, status.waypoint_index), ("active", 1))
+        self.assertIn("第 1/3", status.message)
+        first.feedback_callback(self._feedback(distance=0.75, recoveries=2))
+        status = feed.mission_status()
+        self.assertAlmostEqual(status.distance_remaining, 0.75)
+        self.assertIn("第 1/3 个航点", status.message)
+        self.assertIn("恢复 2 次", status.message)
+
+        handle.result_future.set_result(self._result(4))
+        status = feed.mission_status()
+        self.assertEqual((status.phase, status.remaining), ("active", 2))
+        self.assertEqual(len(feed._goal_client.calls), 1)  # queued, not sent yet
+        feed._drain_requests()
+        self.assertEqual(len(feed._goal_client.calls), 2)
+        second = feed._goal_client.calls[1]
+        self.assertAlmostEqual(
+            second.goal.pose.pose.orientation.z, math.sin(math.pi / 4.0)
+        )
+        # A late feedback from the completed goal cannot overwrite goal 2.
+        before = feed.mission_status()
+        first.feedback_callback(self._feedback(distance=99.0))
+        self.assertEqual(feed.mission_status(), before)
+
+        handle2 = _FakeGoalHandle()
+        second.future.set_result(handle2)
+        handle2.result_future.set_result(self._result(4))
+        feed._drain_requests()
+        self.assertEqual(len(feed._goal_client.calls), 3)
+        third = feed._goal_client.calls[2]
+        # Final point keeps the requested final heading (the robot's old yaw).
+        self.assertAlmostEqual(
+            third.goal.pose.pose.orientation.z, math.sin(0.5 / 2.0)
+        )
+        handle3 = _FakeGoalHandle()
+        third.future.set_result(handle3)
+        handle3.result_future.set_result(self._result(4))
+        status = feed.mission_status()
+        self.assertEqual(status.phase, "succeeded")
+        self.assertFalse(status.busy)
+        self.assertEqual((status.waypoint_index, status.remaining), (3, 0))
+        self.assertIn("已完成全部 3 个航点", status.message)
+        self.assertEqual(len(feed._goal_client.calls), 3)
+
+    def test_abort_or_reject_stops_sequence_without_retry_or_next_goal(self):
+        feed = self._make_feed()
+        self._begin(feed)
+        first = feed._goal_client.calls[0]
+        handle = _FakeGoalHandle()
+        first.future.set_result(handle)
+        handle.result_future.set_result(self._result(6, "blocked"))
+        status = feed.mission_status()
+        self.assertEqual((status.phase, status.remaining), ("aborted", 0))
+        self.assertFalse(status.busy)
+        self.assertIn("不自动重试", status.message)
+        self.assertIn("blocked", status.message)
+        feed._drain_requests()
+        self.assertEqual(len(feed._goal_client.calls), 1)
+
+        rejected_feed = self._make_feed()
+        self._begin(rejected_feed)
+        rejected_feed._goal_client.calls[0].future.set_result(
+            _FakeGoalHandle(accepted=False)
+        )
+        self.assertEqual(rejected_feed.mission_status().phase, "rejected")
+        rejected_feed._drain_requests()
+        self.assertEqual(len(rejected_feed._goal_client.calls), 1)
+
+    def test_cancel_while_response_pending_then_never_sends_next_goal(self):
+        feed = self._make_feed()
+        self._begin(feed, points=[(0.0, 0.0), (1.0, 0.0)])
+        first = feed._goal_client.calls[0]
+        ok, _message = feed.cancel_route()
+        self.assertTrue(ok)
+        self.assertEqual(feed.mission_status().phase, "canceling")
+        feed._drain_requests()
+        self.assertEqual(feed.mission_status().phase, "canceling")
+        handle = _FakeGoalHandle()
+        first.future.set_result(handle)
+        self.assertEqual(handle.cancel_calls, 1)
+        handle.cancel_future.set_result(None)
+        self.assertEqual(feed.mission_status().phase, "canceling")
+        handle.result_future.set_result(self._result(5))
+        status = feed.mission_status()
+        self.assertEqual((status.phase, status.remaining), ("canceled", 0))
+        self.assertFalse(status.busy)
+        feed._drain_requests()
+        self.assertEqual(len(feed._goal_client.calls), 1)
+
+    def test_cancel_between_goals_blocks_the_queued_next_goal(self):
+        feed = self._make_feed()
+        self._begin(feed, points=[(0.0, 0.0), (1.0, 0.0)])
+        first = feed._goal_client.calls[0]
+        handle = _FakeGoalHandle()
+        first.future.set_result(handle)
+        handle.result_future.set_result(self._result(4))
+        self.assertEqual(feed.mission_status().phase, "active")
+        self.assertTrue(feed.cancel_route()[0])
+        feed._drain_requests()
+        status = feed.mission_status()
+        self.assertEqual((status.phase, status.busy), ("canceled", False))
+        self.assertEqual(len(feed._goal_client.calls), 1)
 
 
 if __name__ == "__main__":

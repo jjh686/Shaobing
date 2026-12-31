@@ -16,6 +16,9 @@ def generate_launch_description():
     map_dir = root / 'local/maps/20261229_192928'
     mounting_path = root / 'local/live_mounting.yaml'
     nav2_params = str(root / 'local/pb_real_nav2.yaml')
+    # One goal per Nav2 action. Keep replanning, but never run the default
+    # recovery tree's blind BackUp when an obstacle blocks the controller.
+    navigate_bt = str(root / 'src/rm_live_nav/config/navigate.xml')
     serial_port = '/dev/serial/by-id/usb-YueLuEmbedded_Vision_Comm_port_315D324A3034-if00'
 
     with open(mounting_path) as f:
@@ -200,7 +203,7 @@ def generate_launch_description():
             executable='bt_navigator',
             name='bt_navigator',
             output='screen',
-            parameters=[nav2_params],
+            parameters=[nav2_params, {'default_nav_to_pose_bt_xml': navigate_bt}],
         ),
         Node(
             package='nav2_lifecycle_manager',

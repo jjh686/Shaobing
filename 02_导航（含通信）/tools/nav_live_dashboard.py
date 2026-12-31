@@ -7,8 +7,9 @@ ROS 2 Humble is sourced.  ``--demo`` previews the GUI with synthetic data and is
 always badged DEMO; it is not real-robot evidence.
 
 The default remains a read-only observer.  ``--allow-goals`` explicitly enables
-manual map clicks, multiple waypoints and one-button NavigateThroughPoses
-submission.  It never enables the chassis and is not a hardware emergency stop.
+manual map clicks and an ordered single-goal NavigateToPose mission (one goal
+at a time, advancing only after a confirmed success).  It never enables the
+chassis and is not a hardware emergency stop.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from nav_dashboard_core import (
     DashboardSnapshot,
     DashboardState,
     NAV_STATUS_ZH,
+    MAX_ROUTE_WAYPOINTS,
     RouteEditor,
     SceneRenderer,
     TelemetryWriter,
@@ -62,6 +64,7 @@ AMBER = "#FFB84D"
 RED = "#FF5C6C"
 ROUTE_COLOR = "#FF7AD9"
 ROUTE_DARK = "#32122D"
+DEFAULT_WAYPOINT_SPACING_M = 0.9
 
 MAP_FREE_LEGEND = "#C8CFD8"
 MAP_OCC_LEGEND = "#394352"
@@ -95,12 +98,17 @@ def parse_args(argv=None):
     parser.add_argument(
         "--allow-goals",
         action="store_true",
-        help="显式开启写入：点击地图添加航点，并经 NavigateThroughPoses 一次发送；不使能底盘、不替代急停",
+        help="显式开启写入：点击地图添加航点，逐点发送 NavigateToPose（成功才发下一点）；不使能底盘、不替代急停",
+    )
+    parser.add_argument(
+        "--goal-action",
+        default="/navigate_to_pose",
+        help="Nav2 单点动作名（仅 --allow-goals 时使用）",
     )
     parser.add_argument(
         "--through-action",
-        default="/navigate_through_poses",
-        help="Nav2 多航点动作名（仅 --allow-goals 时使用）",
+        dest="goal_action",
+        help=argparse.SUPPRESS,
     )
     args = parser.parse_args(argv)
     if args.ros and args.demo:
@@ -863,7 +871,7 @@ class DashboardApp:
         except Exception:
             available = False
         if not available:
-            action_name = getattr(self.args, "through_action", "/navigate_through_poses")
+            action_name = getattr(self.args, "goal_action", "/navigate_to_pose")
             self._set_route_notice(
                 f"Nav2 动作服务器 {action_name} 尚未就绪，航点未发送", RED, 4.5
             )
@@ -872,12 +880,27 @@ class DashboardApp:
         if frame is None:
             self._set_route_notice("地图缺少坐标系，无法发送", RED, 4.0)
             return
-        poses = self._route.poses(fallback_yaw=pose.yaw)
+        poses = self._route.execution_poses(
+            fallback_yaw=pose.yaw,
+            max_segment_length=DEFAULT_WAYPOINT_SPACING_M,
+        )
+        if len(poses) > MAX_ROUTE_WAYPOINTS:
+            self._set_route_notice(
+                f"按 {DEFAULT_WAYPOINT_SPACING_M:.1f} m 加密后需要 {len(poses)} 个目标，"
+                f"超过上限 {MAX_ROUTE_WAYPOINTS}；请减少航点",
+                RED,
+                5.0,
+            )
+            return
         last = poses[-1]
         message = (
-            f"将向 Nav2 发送 {len(poses)} 个手动航点（坐标系 {frame}）。\n"
+            f"将把 {len(self._route.points)} 个手动航点展开为 {len(poses)} 个目标"
+            f"（坐标系 {frame}，相邻目标最多约 {DEFAULT_WAYPOINT_SPACING_M:.1f} m）。\n"
             f"路线折线长度约 {self._route.length:.2f} m；终点 "
-            f"({last.x:+.2f}, {last.y:+.2f})。\n\n"
+            f"({last.x:+.2f}, {last.y:+.2f})，终点朝向保持当前 "
+            f"{math.degrees(pose.yaw):.1f}°。\n\n"
+            "执行方式：每次只发送一个 NavigateToPose，确认到达后才发送下一个；\n"
+            "任一点失败、中止或取消都会停止后续发送，不会自动重试或盲退。\n"
             "确认底盘已使能、场地清空且硬件急停可用。\n"
             "确认后车辆会立即按 Nav2 规划行驶；本看板不会使能底盘，"
             "也不能让车辆立即停止。"
@@ -997,14 +1020,12 @@ class DashboardApp:
             color = MUTED
         elif busy and mission is not None:
             text = mission.message or "航点任务处理中…"
-            if mission.remaining is not None and mission.phase in ("sending", "active"):
-                text = f"{text} · 剩余 {mission.remaining} 点"
             color = CYAN if mission.phase == "active" else AMBER
         elif external_active:
             text = "检测到 NavigateToPose 单目标正在执行；多航点发送已锁定"
             color = AMBER
         elif not goals_ok:
-            action_name = getattr(self.args, "through_action", "/navigate_through_poses")
+            action_name = getattr(self.args, "goal_action", "/navigate_to_pose")
             text = f"动作服务器 {action_name} 未就绪；可先选点，暂不能发送"
             color = AMBER
         elif not pose_fresh:

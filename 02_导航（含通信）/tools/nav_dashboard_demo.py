@@ -90,6 +90,7 @@ class DemoFeed:
             mission_id,
             "active",
             f"DEMO 模拟执行 {count} 个航点（未连接 ROS，车体动画仍走演示路线）",
+            waypoint_index=1,
         )
         return True, f"DEMO 模拟发送 {count} 个航点（没有向机器人发送任何指令）"
 
@@ -277,6 +278,7 @@ class DemoFeed:
                     "DEMO 模拟完成（未连接 ROS，非实车证据）",
                     remaining=0,
                     distance_remaining=0.0,
+                    waypoint_index=mission.waypoint_count,
                 )
             elapsed = now - started
             cycle = int(elapsed // cycle_seconds)

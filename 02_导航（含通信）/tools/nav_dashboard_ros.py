@@ -3,8 +3,8 @@
 
 By default this is the original read-only observer: subscriptions and TF only,
 with no action client, publisher, enable request or navigation state change.
-With the explicit ``--allow-goals`` opt-in it creates one
-``NavigateThroughPoses`` action client for operator-selected waypoints.  It
+With the explicit ``--allow-goals`` opt-in it creates one ``NavigateToPose``
+action client and executes operator-selected waypoints one at a time.  It
 still never creates a topic publisher or enables the chassis.
 """
 
@@ -48,13 +48,18 @@ class RosFeed:
         self._started = False
         self._closed = False
         self.writes_enabled = bool(getattr(args, "allow_goals", False))
-        self._through_action = str(getattr(args, "through_action", "/navigate_through_poses"))
+        self._goal_action = str(getattr(args, "goal_action", "/navigate_to_pose"))
         self._mission = MissionBook()
         self._requests: SimpleQueue = SimpleQueue()
-        self._through_client = None
-        self._through_type = None
-        self._through_goal_handle = None
-        self._through_inflight_id = 0
+        self._goal_client = None
+        self._goal_type = None
+        self._goal_handle = None
+        self._active_mission = 0
+        self._active_index = 0
+        self._mission_poses = ()
+        self._mission_frame = ""
+        self._token = 0
+        self._cancel_requested_token = 0
         self._server_ready = False
 
         rclpy.init()
@@ -119,12 +124,12 @@ class RosFeed:
             if self.writes_enabled:
                 # Optional write path: lazy import so the default observer does
                 # not even require nav2_msgs, and no action client is created.
-                from nav2_msgs.action import NavigateThroughPoses
+                from nav2_msgs.action import NavigateToPose
                 from rclpy.action import ActionClient
 
-                self._through_type = NavigateThroughPoses
-                self._through_client = ActionClient(
-                    node, NavigateThroughPoses, self._through_action
+                self._goal_type = NavigateToPose
+                self._goal_client = ActionClient(
+                    node, NavigateToPose, self._goal_action
                 )
             node.create_timer(0.05, self._poll_pose)
         except Exception:
@@ -145,7 +150,7 @@ class RosFeed:
         # cancel request before the ROS node is destroyed.  Chassis enable is
         # intentionally untouched: cancelling Nav2 is not a hardware e-stop.
         if (
-            self._through_client is not None
+            self._goal_client is not None
             and self._thread is not None
             and self._thread.is_alive()
             and self._mission.snapshot().busy
@@ -197,7 +202,7 @@ class RosFeed:
         return self._mission.snapshot()
 
     def send_route(self, poses, frame_id: str):
-        """Queue one NavigateThroughPoses goal; never enables the chassis."""
+        """Queue one waypoint mission; each point becomes a NavigateToPose goal."""
         if not self.writes_enabled:
             return False, "当前为只读模式；请用 --allow-goals 显式开启航点写入"
         ok, result = validate_route_poses(poses)
@@ -206,10 +211,10 @@ class RosFeed:
         frame = str(frame_id or "").strip().lstrip("/")
         if not frame:
             return False, "缺少目标坐标系"
-        if not self._server_ready or self._through_client is None:
+        if not self._server_ready or self._goal_client is None:
             return (
                 False,
-                f"动作服务器 {self._through_action} 尚未就绪；确认 pb_real_nav 已启动并支持多航点导航",
+                f"动作服务器 {self._goal_action} 尚未就绪；确认 pb_real_nav 已启动并支持单点导航",
             )
         snapshot = self.state.snapshot()
         status = snapshot.action_status
@@ -219,16 +224,16 @@ class RosFeed:
             else None
         )
         if status in (1, 2, 3) and status_age is not None and status_age <= 15.0:
-            return False, "检测到 NavigateToPose 单目标正在执行，请等待结束或先在 RViz 取消"
+            return False, "检测到外部 NavigateToPose 目标正在执行，请等待结束或先在 RViz 取消"
         pose = snapshot.pose
         if pose is None or snapshot.now_mono - pose.received_mono > 1.0:
             return False, "当前位姿 TF 未就绪或已过期，暂不发送航点"
         count = len(result)
-        mission_id = self._mission.reserve(count, "正在提交航点给 Nav2…")
+        mission_id = self._mission.reserve(count, f"正在提交 {count} 个航点（逐点执行）…")
         if mission_id is None:
             return False, "已有航点任务正在执行，请等待结束或先取消"
         self._requests.put(("send", mission_id, result, frame))
-        return True, f"已提交 {count} 个航点，等待 Nav2 受理（请确认底盘已使能）"
+        return True, f"已提交 {count} 个航点，将逐点发给 Nav2（请确认底盘已使能）"
 
     def cancel_route(self):
         if not self.writes_enabled:
@@ -236,161 +241,303 @@ class RosFeed:
         status = self._mission.snapshot()
         if not status.busy:
             return False, "当前没有正在处理或执行的航点任务"
-        self._mission.update(
-            status.mission_id,
-            "canceling",
-            "已请求取消，等待 Nav2 响应…",
-        )
+        if status.waypoint_index:
+            message = (
+                f"已请求取消第 {status.waypoint_index}/{status.waypoint_count} 个航点，"
+                "等待 Nav2 响应…"
+            )
+        else:
+            message = "已请求取消，航点尚未发送…"
+        self._mission.update(status.mission_id, "canceling", message)
         self._requests.put(("cancel", status.mission_id, None, ""))
         return True, "已向 Nav2 发送取消请求"
 
-    def _start_mission(self, mission_id, poses, frame_id) -> None:
-        if self._mission.snapshot().mission_id != mission_id:
+    def _log(self, level: str, text: str) -> None:
+        if self._node is None:
             return
-        if not self._server_ready or self._through_client is None:
+        try:
+            getattr(self._node.get_logger(), level)(text)
+        except Exception:
+            pass
+
+    def _start_mission(self, mission_id, poses, frame_id) -> None:
+        status = self._mission.snapshot()
+        if status.mission_id != mission_id or not status.busy:
+            return
+        if status.phase == "canceling":
             self._mission.update(
                 mission_id,
-                "error",
-                f"动作服务器 {self._through_action} 不可用，航点未发送",
+                "canceled",
+                "已取消航点任务，未向 Nav2 发送任何航点",
                 remaining=0,
             )
             return
-        try:
-            from geometry_msgs.msg import PoseStamped
+        self._mission_poses = tuple(poses)
+        self._mission_frame = str(frame_id)
+        self._active_mission = 0
+        self._goal_handle = None
+        self._start_waypoint(mission_id, 0)
 
-            goal = self._through_type.Goal()
-            stamp = self._node.get_clock().now().to_msg()
-            for waypoint in poses:
-                pose = PoseStamped()
-                pose.header.frame_id = frame_id
-                pose.header.stamp = stamp
-                pose.pose.position.x = float(waypoint.x)
-                pose.pose.position.y = float(waypoint.y)
-                pose.pose.position.z = 0.0
-                pose.pose.orientation.x = 0.0
-                pose.pose.orientation.y = 0.0
-                pose.pose.orientation.z = math.sin(waypoint.yaw / 2.0)
-                pose.pose.orientation.w = math.cos(waypoint.yaw / 2.0)
-                goal.poses.append(pose)
-            self._through_goal_handle = None
-            self._through_inflight_id = mission_id
-            future = self._through_client.send_goal_async(
-                goal, feedback_callback=self._on_feedback
-            )
-            future.add_done_callback(
-                lambda done, mid=mission_id: self._on_goal_response(done, mid)
-            )
-        except Exception as exc:
-            self._through_inflight_id = 0
+    def _start_waypoint(self, mission_id, index: int) -> None:
+        status = self._mission.snapshot()
+        if status.mission_id != mission_id or not status.busy:
+            return
+        if status.phase == "canceling":
             self._mission.update(
-                mission_id, "error", f"发送航点失败: {exc}", remaining=0
+                mission_id,
+                "canceled",
+                "已取消航点任务，后续航点未发送",
+                remaining=0,
+                distance_remaining=None,
             )
-            if self._node is not None:
-                self._node.get_logger().error(f"发送 NavigateThroughPoses 失败: {exc}")
-
-    def _request_cancel(self, mission_id) -> None:
-        if mission_id != self._through_inflight_id:
             return
-        handle = self._through_goal_handle
-        if handle is None:
-            # Goal response has not arrived yet.  It will immediately cancel
-            # once Nav2 accepts the pending goal (phase is already canceling).
-            return
-        try:
-            future = handle.cancel_goal_async()
-            future.add_done_callback(self._on_cancel_response)
-        except Exception as exc:
+        total = len(self._mission_poses)
+        if index < 0 or index >= total or total != status.waypoint_count:
             self._mission.update(
                 mission_id,
                 "error",
-                f"取消请求发送失败: {exc}；请用 RViz / 遥控急停处理",
+                "航点序列状态不一致，任务已停止",
+                remaining=0,
+                distance_remaining=None,
             )
-            if self._node is not None:
-                self._node.get_logger().error(f"取消 NavigateThroughPoses 失败: {exc}")
+            return
+        if not self._server_ready or self._goal_client is None:
+            self._mission.update(
+                mission_id,
+                "error",
+                f"动作服务器 {self._goal_action} 不可用，航点未发送",
+                remaining=0,
+                distance_remaining=None,
+            )
+            return
+        waypoint = self._mission_poses[index]
+        try:
+            from geometry_msgs.msg import PoseStamped
 
-    def _on_cancel_response(self, future) -> None:
+            goal = self._goal_type.Goal()
+            pose = PoseStamped()
+            pose.header.frame_id = self._mission_frame
+            pose.header.stamp = self._node.get_clock().now().to_msg()
+            pose.pose.position.x = float(waypoint.x)
+            pose.pose.position.y = float(waypoint.y)
+            pose.pose.position.z = 0.0
+            pose.pose.orientation.x = 0.0
+            pose.pose.orientation.y = 0.0
+            pose.pose.orientation.z = math.sin(waypoint.yaw / 2.0)
+            pose.pose.orientation.w = math.cos(waypoint.yaw / 2.0)
+            goal.pose = pose
+        except Exception as exc:
+            self._mission.update(
+                mission_id, "error", f"构造航点目标失败: {exc}", remaining=0
+            )
+            self._log("error", f"构造 NavigateToPose 目标失败: {exc}")
+            return
+
+        # A token identifies exactly one in-flight single-point goal.  Any late
+        # feedback/result from an earlier goal cannot advance this mission.
+        self._token += 1
+        token = self._token
+        self._cancel_requested_token = 0
+        self._active_mission = mission_id
+        self._active_index = index
+        self._goal_handle = None
+        number = index + 1
+        self._mission.update(
+            mission_id,
+            "sending",
+            f"正在发送第 {number}/{total} 个航点…",
+            remaining=total - index,
+            distance_remaining=None,
+            waypoint_index=number,
+        )
+        try:
+            future = self._goal_client.send_goal_async(
+                goal,
+                feedback_callback=lambda feedback, mid=mission_id, idx=index, tok=token: (
+                    self._on_feedback(feedback, mid, idx, tok)
+                ),
+            )
+            future.add_done_callback(
+                lambda done, mid=mission_id, idx=index, tok=token: (
+                    self._on_goal_response(done, mid, idx, tok)
+                )
+            )
+        except Exception as exc:
+            self._active_mission = 0
+            self._goal_handle = None
+            self._token += 1
+            self._mission.update(
+                mission_id, "error", f"发送第 {number}/{total} 个航点失败: {exc}", remaining=0
+            )
+            self._log("error", f"发送 NavigateToPose 失败: {exc}")
+
+    def _is_current(self, mission_id, index, token) -> bool:
+        status = self._mission.snapshot()
+        return bool(
+            token == self._token
+            and self._active_mission == mission_id
+            and self._active_index == index
+            and status.mission_id == mission_id
+            and status.busy
+        )
+
+    def _send_cancel(self, handle, mission_id, token) -> None:
+        if token != self._token or self._cancel_requested_token == token:
+            return
+        self._cancel_requested_token = token
+        try:
+            future = handle.cancel_goal_async()
+            future.add_done_callback(
+                lambda done, mid=mission_id, tok=token: (
+                    self._on_cancel_response(done, mid, tok)
+                )
+            )
+        except Exception as exc:
+            if self._is_current(mission_id, self._active_index, token):
+                status = self._mission.snapshot()
+                self._mission.update(
+                    mission_id,
+                    "canceling",
+                    f"取消请求发送失败: {exc}；请用遥控急停处理",
+                )
+                self._log(
+                    "error",
+                    f"取消第 {status.waypoint_index}/{status.waypoint_count} 个 NavigateToPose 失败: {exc}",
+                )
+
+    def _request_cancel(self, mission_id) -> None:
+        status = self._mission.snapshot()
+        if status.mission_id != mission_id or status.phase != "canceling":
+            return
+        if self._active_mission != mission_id:
+            # Cancellation arrived before the first goal, or between two goals.
+            self._mission.update(
+                mission_id,
+                "canceled",
+                "已取消航点任务，后续航点未发送",
+                remaining=0,
+                distance_remaining=None,
+            )
+            return
+        handle = self._goal_handle
+        if handle is None:
+            # Goal response has not arrived yet.  _on_goal_response will send
+            # the cancel immediately once Nav2 accepts the pending goal.
+            return
+        self._send_cancel(handle, mission_id, self._token)
+
+    def _on_cancel_response(self, future, mission_id=None, token=None) -> None:
         try:
             future.result()
         except Exception as exc:
-            if self._node is not None:
-                self._node.get_logger().warning(f"Nav2 取消响应失败: {exc}")
+            if token == self._token and self._active_mission == mission_id:
+                self._log("warning", f"Nav2 取消响应失败: {exc}")
 
-    def _on_goal_response(self, future, mission_id) -> None:
+    def _on_goal_response(self, future, mission_id, index, token) -> None:
+        if not self._is_current(mission_id, index, token):
+            return
         try:
             goal_handle = future.result()
         except Exception as exc:
-            if self._through_inflight_id == mission_id:
-                self._through_inflight_id = 0
+            self._active_mission = 0
+            self._goal_handle = None
+            self._token += 1
             self._mission.update(
-                mission_id, "error", f"Nav2 未响应航点请求: {exc}", remaining=0
+                mission_id,
+                "error",
+                f"Nav2 未响应第 {index + 1} 个航点请求: {exc}",
+                remaining=0,
             )
-            if self._node is not None:
-                self._node.get_logger().error(f"NavigateThroughPoses 请求失败: {exc}")
+            self._log("error", f"NavigateToPose 请求失败: {exc}")
             return
         if not goal_handle.accepted:
-            if self._through_inflight_id == mission_id:
-                self._through_inflight_id = 0
-                self._through_goal_handle = None
+            self._active_mission = 0
+            self._goal_handle = None
+            self._token += 1
             self._mission.update(
-                mission_id, "rejected", "Nav2 拒绝了航点目标（检查坐标系、位姿和地图）", remaining=0
+                mission_id,
+                "rejected",
+                f"Nav2 拒绝了第 {index + 1} 个航点（检查坐标系、位姿和地图）",
+                remaining=0,
             )
             return
-        self._through_goal_handle = goal_handle
+        self._goal_handle = goal_handle
         status = self._mission.snapshot()
-        if status.mission_id == mission_id:
-            if status.phase == "canceling":
-                message = "Nav2 已受理，正在取消…"
-            else:
-                message = (
-                    f"Nav2 已受理 {status.waypoint_count} 个航点，等待开始执行"
-                )
-            self._mission.update(mission_id, status.phase, message)
+        total = status.waypoint_count
+        number = index + 1
+        if status.phase == "canceling":
+            phase = "canceling"
+            message = f"第 {number}/{total} 个航点已受理，正在取消…"
+        else:
+            phase = "active"
+            message = f"第 {number}/{total} 个航点已受理，开始执行"
+        self._mission.update(
+            mission_id,
+            phase,
+            message,
+            remaining=total - index,
+            distance_remaining=None,
+            waypoint_index=number,
+        )
         try:
             result_future = goal_handle.get_result_async()
             result_future.add_done_callback(
-                lambda done, mid=mission_id: self._on_result_response(done, mid)
+                lambda done, mid=mission_id, idx=index, tok=token: (
+                    self._on_result_response(done, mid, idx, tok)
+                )
             )
-            if status.mission_id == mission_id and status.phase == "canceling":
-                cancel_future = goal_handle.cancel_goal_async()
-                cancel_future.add_done_callback(self._on_cancel_response)
         except Exception as exc:
+            self._active_mission = 0
+            self._goal_handle = None
+            self._token += 1
             self._mission.update(
-                mission_id, "error", f"等待 Nav2 结果失败: {exc}", remaining=0
+                mission_id,
+                "error",
+                f"等待第 {number}/{total} 个航点结果失败: {exc}",
+                remaining=0,
             )
+            return
+        if self._mission.snapshot().phase == "canceling":
+            self._send_cancel(goal_handle, mission_id, token)
 
-    def _on_feedback(self, feedback_message) -> None:
-        mission_id = self._through_inflight_id
-        status = self._mission.snapshot()
-        if mission_id == 0 or status.mission_id != mission_id or not status.busy:
+    def _on_feedback(self, feedback_message, mission_id, index, token) -> None:
+        if not self._is_current(mission_id, index, token):
             return
         try:
+            status = self._mission.snapshot()
             feedback = feedback_message.feedback
-            remaining = getattr(feedback, "number_of_poses_remaining", None)
             distance = getattr(feedback, "distance_remaining", None)
+            distance_value = None
+            if distance is not None and math.isfinite(float(distance)):
+                distance_value = float(distance)
+            recoveries = getattr(feedback, "number_of_recoveries", 0)
+            total = status.waypoint_count
+            number = index + 1
             if status.phase == "canceling":
                 phase = "canceling"
-                message = "正在取消航点任务，等待 Nav2 停止…"
+                message = f"正在取消第 {number}/{total} 个航点，等待 Nav2 停止…"
             else:
                 phase = "active"
-                if distance is not None and math.isfinite(float(distance)):
-                    message = f"Nav2 执行中 · 剩余路程 {float(distance):.2f} m"
+                if distance_value is not None:
+                    message = f"第 {number}/{total} 个航点 · 剩余路程 {distance_value:.2f} m"
                 else:
-                    message = "Nav2 执行中…"
+                    message = f"第 {number}/{total} 个航点执行中…"
+                if recoveries:
+                    message = f"{message} · Nav2 恢复 {int(recoveries)} 次"
             self._mission.update(
                 mission_id,
                 phase,
                 message,
-                remaining=remaining if remaining is not None else None,
-                distance_remaining=(
-                    float(distance)
-                    if distance is not None and math.isfinite(float(distance))
-                    else None
-                ),
+                remaining=total - index,
+                distance_remaining=distance_value,
+                waypoint_index=number,
             )
         except Exception:
             pass
 
-    def _on_result_response(self, future, mission_id) -> None:
+    def _on_result_response(self, future, mission_id, index, token) -> None:
+        if not self._is_current(mission_id, index, token):
+            return
         try:
             wrapped = future.result()
             result_status = int(wrapped.status)
@@ -398,45 +545,90 @@ class RosFeed:
         except Exception as exc:
             result_status = -1
             error = str(exc)
-        if self._through_inflight_id == mission_id:
-            self._through_inflight_id = 0
-            self._through_goal_handle = None
+        if token != self._token:
+            return
         status = self._mission.snapshot()
         if status.mission_id != mission_id:
             return
-        if result_status == GoalStatus.STATUS_SUCCEEDED:
+        # The active goal is over (or its result is unavailable).  Invalidate
+        # its callbacks before deciding whether another goal may be sent.
+        self._active_mission = 0
+        self._goal_handle = None
+        self._token += 1
+        total = status.waypoint_count
+        number = index + 1
+        if status.phase == "canceling":
             self._mission.update(
                 mission_id,
-                "succeeded",
-                f"Nav2 已完成 {status.waypoint_count} 个航点",
+                "canceled",
+                f"已取消航点任务（停在第 {number}/{total} 个航点）",
                 remaining=0,
-                distance_remaining=0.0,
+                distance_remaining=None,
+                waypoint_index=number,
             )
+        elif result_status == GoalStatus.STATUS_SUCCEEDED:
+            if index + 1 < total:
+                self._mission.update(
+                    mission_id,
+                    "active",
+                    f"第 {number}/{total} 个航点已完成，准备下一个航点",
+                    remaining=total - index - 1,
+                    distance_remaining=None,
+                    waypoint_index=number,
+                )
+                # Only an explicit success advances the sequence.  The next
+                # goal is emitted by the executor loop, never by a retry timer.
+                self._requests.put(("next", mission_id, index + 1, ""))
+            else:
+                self._mission.update(
+                    mission_id,
+                    "succeeded",
+                    f"已完成全部 {total} 个航点",
+                    remaining=0,
+                    distance_remaining=0.0,
+                    waypoint_index=total,
+                )
         elif result_status == GoalStatus.STATUS_CANCELED:
             self._mission.update(
-                mission_id, "canceled", "Nav2 已取消航点任务", remaining=0
+                mission_id,
+                "canceled",
+                f"第 {number}/{total} 个航点已取消，任务已停止",
+                remaining=0,
+                distance_remaining=None,
+                waypoint_index=number,
             )
         elif result_status == GoalStatus.STATUS_ABORTED:
             detail = f"：{error}" if error else ""
             self._mission.update(
-                mission_id, "aborted", f"Nav2 中止航点任务{detail}", remaining=0
+                mission_id,
+                "aborted",
+                f"第 {number}/{total} 个航点失败，任务已停止（不自动重试）{detail}",
+                remaining=0,
+                distance_remaining=None,
+                waypoint_index=number,
             )
+            self._log("error", f"第 {number}/{total} 个航点被 Nav2 中止{detail}")
         else:
             self._mission.update(
                 mission_id,
                 "error",
-                f"Nav2 返回未知结果 status={result_status}{(' ' + error) if error else ''}",
+                f"第 {number}/{total} 个航点返回未知结果 status={result_status}"
+                f"{(' ' + error) if error else ''}；任务已停止",
                 remaining=0,
+                distance_remaining=None,
+                waypoint_index=number,
             )
 
     def _drain_requests(self) -> None:
         while True:
             try:
-                kind, mission_id, poses, frame_id = self._requests.get_nowait()
+                kind, mission_id, payload, frame_id = self._requests.get_nowait()
             except Empty:
                 return
             if kind == "send":
-                self._start_mission(mission_id, poses, frame_id)
+                self._start_mission(mission_id, payload, frame_id)
+            elif kind == "next":
+                self._start_waypoint(mission_id, int(payload))
             elif kind == "cancel":
                 self._request_cancel(mission_id)
 
@@ -534,9 +726,9 @@ class RosFeed:
 
     def _spin(self) -> None:
         while not self._stop.is_set() and rclpy.ok():
-            if self._through_client is not None:
+            if self._goal_client is not None:
                 try:
-                    self._server_ready = bool(self._through_client.server_is_ready())
+                    self._server_ready = bool(self._goal_client.server_is_ready())
                     self._drain_requests()
                 except Exception as exc:
                     if self._node is not None:

@@ -52,6 +52,7 @@ NAV_STATUS_ZH = {
 
 MISSION_BUSY_PHASES = ("sending", "active", "canceling")
 MAX_ROUTE_WAYPOINTS = 50
+_UNSET = object()
 
 CSV_FIELDS = [
     "wall_time",
@@ -205,27 +206,47 @@ class RoutePose:
     yaw: float
 
 
-def route_poses(points, fallback_yaw: float = 0.0) -> tuple[RoutePose, ...]:
-    """Give each point a heading towards the next one.
+def route_poses(
+    points,
+    fallback_yaw: float = 0.0,
+    final_yaw: float | None = None,
+    max_segment_length: float | None = None,
+) -> tuple[RoutePose, ...]:
+    """Turn operator-selected points into ordered single-goal poses.
 
-    The final waypoint keeps the approach heading of the last segment.  A
-    single-point route uses the robot's current heading (or ``fallback_yaw``),
-    so selecting one point behaves like a normal Nav2 goal.
+    Intermediate points face the next point, while the last point faces
+    ``final_yaw`` (or ``fallback_yaw`` when omitted), so a route ends in an
+    explicit heading instead of keeping the last approach direction.  When
+    ``max_segment_length`` is set, long segments are split into shorter goals
+    along the same line; the inserted poses inherit that segment's heading.
     """
     clean = tuple((float(x), float(y)) for x, y in points)
     if not clean:
         return ()
+    end_yaw = wrap_angle(float(fallback_yaw if final_yaw is None else final_yaw))
+    limit = None
+    if max_segment_length is not None:
+        limit = float(max_segment_length)
+        if not math.isfinite(limit) or limit <= 0.0:
+            raise ValueError("max_segment_length must be a finite positive number")
     if len(clean) == 1:
-        return (RoutePose(clean[0][0], clean[0][1], wrap_angle(float(fallback_yaw))),)
-    poses = []
+        return (RoutePose(clean[0][0], clean[0][1], end_yaw),)
+
+    poses: list[RoutePose] = []
     for index, (x, y) in enumerate(clean):
-        if index + 1 < len(clean):
-            nx, ny = clean[index + 1]
-            yaw = math.atan2(ny - y, nx - x)
-        else:
-            px, py = clean[index - 1]
-            yaw = math.atan2(y - py, x - px)
-        poses.append(RoutePose(x, y, wrap_angle(yaw)))
+        if index + 1 >= len(clean):
+            poses.append(RoutePose(x, y, end_yaw))
+            break
+        nx, ny = clean[index + 1]
+        dx, dy = nx - x, ny - y
+        distance = math.hypot(dx, dy)
+        yaw = wrap_angle(math.atan2(dy, dx))
+        divisions = 1
+        if limit is not None and distance > limit:
+            divisions = int(math.ceil(distance / limit))
+        for sub_index in range(divisions):
+            fraction = sub_index / divisions
+            poses.append(RoutePose(x + dx * fraction, y + dy * fraction, yaw))
     return tuple(poses)
 
 
@@ -305,6 +326,18 @@ class RouteEditor:
     def poses(self, fallback_yaw: float = 0.0) -> tuple[RoutePose, ...]:
         return route_poses(self._points, fallback_yaw=fallback_yaw)
 
+    def execution_poses(
+        self,
+        fallback_yaw: float = 0.0,
+        max_segment_length: float | None = None,
+    ) -> tuple[RoutePose, ...]:
+        """Return the expanded goal sequence used by the dashboard executor."""
+        return route_poses(
+            self._points,
+            fallback_yaw=fallback_yaw,
+            max_segment_length=max_segment_length,
+        )
+
 
 @dataclass(frozen=True)
 class MissionStatus:
@@ -312,6 +345,7 @@ class MissionStatus:
     phase: str = "idle"
     message: str = ""
     waypoint_count: int = 0
+    waypoint_index: int = 0
     remaining: int | None = None
     distance_remaining: float | None = None
     updated_mono: float = 0.0
@@ -354,8 +388,9 @@ class MissionBook:
         mission_id: int,
         phase: str,
         message: str,
-        remaining: int | None = None,
-        distance_remaining: float | None = None,
+        remaining=_UNSET,
+        distance_remaining=_UNSET,
+        waypoint_index=_UNSET,
     ) -> bool:
         with self._lock:
             current = self._status
@@ -365,12 +400,19 @@ class MissionBook:
                 current,
                 phase=str(phase),
                 message=str(message),
-                remaining=current.remaining if remaining is None else int(remaining),
+                remaining=current.remaining if remaining is _UNSET else (
+                    None if remaining is None else int(remaining)
+                ),
                 distance_remaining=(
                     current.distance_remaining
-                    if distance_remaining is None
-                    else float(distance_remaining)
+                    if distance_remaining is _UNSET
+                    else (
+                        None
+                        if distance_remaining is None
+                        else float(distance_remaining)
+                    )
                 ),
+                waypoint_index=current.waypoint_index if waypoint_index is _UNSET else int(waypoint_index),
                 updated_mono=time.monotonic(),
             )
             return True
