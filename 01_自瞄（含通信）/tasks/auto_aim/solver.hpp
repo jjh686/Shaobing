@@ -34,6 +34,7 @@ private:
   Eigen::Matrix3d R_camera2gimbal_;
   Eigen::Vector3d t_camera2gimbal_;
   Eigen::Matrix3d R_gimbal2world_;
+  double armor_pitch_rad_ = 15.0 * CV_PI / 180.0;
 
   void optimize_yaw(Armor & armor) const;
 

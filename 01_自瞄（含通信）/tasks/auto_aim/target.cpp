@@ -107,20 +107,26 @@ void Target::predict(double dt)
   auto a = dt * dt * dt * dt / 4;
   auto b = dt * dt * dt / 2;
   auto c = dt * dt;
+  // 给普通目标几何参数 (r, l, h) 注入极小持续过程噪声，防止初锁估歪后协方差归零永久锁死；
+  // 前哨站/基地几何固定仍保持 0。
+  const bool fixed_geometry = (name == ArmorName::outpost || name == ArmorName::base);
+  const double abs_dt = std::max(0.0, dt);
+  const double q_r = fixed_geometry ? 0.0 : (2e-5 * abs_dt);
+  const double q_lh = fixed_geometry ? 0.0 : (1e-5 * abs_dt);
   // 预测过程噪声偏差的方差
   // clang-format off
   Eigen::MatrixXd Q{
-    {a * v1, b * v1,      0,      0,      0,      0,      0,      0, 0, 0, 0},
-    {b * v1, c * v1,      0,      0,      0,      0,      0,      0, 0, 0, 0},
-    {     0,      0, a * v1, b * v1,      0,      0,      0,      0, 0, 0, 0},
-    {     0,      0, b * v1, c * v1,      0,      0,      0,      0, 0, 0, 0},
-    {     0,      0,      0,      0, a * v1, b * v1,      0,      0, 0, 0, 0},
-    {     0,      0,      0,      0, b * v1, c * v1,      0,      0, 0, 0, 0},
-    {     0,      0,      0,      0,      0,      0, a * v2, b * v2, 0, 0, 0},
-    {     0,      0,      0,      0,      0,      0, b * v2, c * v2, 0, 0, 0},
-    {     0,      0,      0,      0,      0,      0,      0,      0, 0, 0, 0},
-    {     0,      0,      0,      0,      0,      0,      0,      0, 0, 0, 0},
-    {     0,      0,      0,      0,      0,      0,      0,      0, 0, 0, 0}
+    {a * v1, b * v1,      0,      0,      0,      0,      0,      0,   0,    0,    0},
+    {b * v1, c * v1,      0,      0,      0,      0,      0,      0,   0,    0,    0},
+    {     0,      0, a * v1, b * v1,      0,      0,      0,      0,   0,    0,    0},
+    {     0,      0, b * v1, c * v1,      0,      0,      0,      0,   0,    0,    0},
+    {     0,      0,      0,      0, a * v1, b * v1,      0,      0,   0,    0,    0},
+    {     0,      0,      0,      0, b * v1, c * v1,      0,      0,   0,    0,    0},
+    {     0,      0,      0,      0,      0,      0, a * v2, b * v2,   0,    0,    0},
+    {     0,      0,      0,      0,      0,      0, b * v2, c * v2,   0,    0,    0},
+    {     0,      0,      0,      0,      0,      0,      0,      0, q_r,    0,    0},
+    {     0,      0,      0,      0,      0,      0,      0,      0,   0, q_lh,    0},
+    {     0,      0,      0,      0,      0,      0,      0,      0,   0,    0, q_lh}
   };
   // clang-format on
 
@@ -228,10 +234,12 @@ void Target::update_ypda(const Armor & armor, int id)
   // Eigen::VectorXd R_dig{{4e-3, 4e-3, 1, 9e-2}};
   auto center_yaw = std::atan2(armor.xyz_in_world[1], armor.xyz_in_world[0]);
   auto delta_angle = tools::limit_rad(armor.ypr_in_world[0] - center_yaw);
-  // 恢复 yaw/pitch 观测方差原值 4e-3（4e-4 在旋转靶切板时会被放大为假横移甩头）
-  Eigen::VectorXd R_dig{
-    {4e-3, 4e-3, log(std::abs(delta_angle) + 1) + 1,
-     log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2}};
+  // 恢复 yaw/pitch 观测方差原值 4e-3，并对大倾角(>28.6°)边缘装甲板放大距离/朝向方差防拽歪圆心
+  const double oblique = std::max(0.0, std::abs(delta_angle) - 0.50);
+  const double dist_r = log(std::abs(delta_angle) + 1) + 1 + 2.0 * oblique * oblique;
+  const double angle_r =
+    log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2 + 0.6 * oblique * oblique;
+  Eigen::VectorXd R_dig{{4e-3, 4e-3, dist_r, angle_r}};
 
   //测量过程噪声偏差的方差
   Eigen::MatrixXd R = R_dig.asDiagonal();
@@ -281,8 +289,8 @@ bool Target::diverged() const
   if (ekf_.x.size() != 11 || ekf_.P.rows() != 11 || ekf_.P.cols() != 11 ||
       !ekf_.x.allFinite() || !ekf_.P.allFinite())
     return true;
-  auto r_ok = ekf_.x[8] > 0.10 && ekf_.x[8] < 0.40;
-  auto l_ok = ekf_.x[8] + ekf_.x[9] > 0.10 && ekf_.x[8] + ekf_.x[9] < 0.40;
+  auto r_ok = ekf_.x[8] > 0.10 && ekf_.x[8] < 0.45;
+  auto l_ok = ekf_.x[8] + ekf_.x[9] > 0.10 && ekf_.x[8] + ekf_.x[9] < 0.45;
   auto h_ok = std::abs(ekf_.x[10]) < 0.25;
 
   if (r_ok && l_ok && h_ok) return false;

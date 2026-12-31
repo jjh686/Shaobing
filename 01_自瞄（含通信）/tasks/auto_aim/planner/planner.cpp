@@ -14,11 +14,11 @@ namespace auto_aim
 {
 namespace
 {
-// 选板迟滞(m)：恢复稳定的 3cm，消除 4 块板全亮时 45° 临界等距点前后帧反复切板横跳
+// 选板迟滞(m)：低速/静止时保持 3cm，消除 4 块板全亮时 45° 临界等距点前后帧反复切板横跳
 constexpr double kArmorSwitchHysteresisM = 0.03;
-// 旋转靶正脸黄金开火窗：|w| > 0.8 rad/s 时仅在命中时刻装甲板朝向偏差 <= 28°(投影宽度 88%~100%) 允许开火
-constexpr double kSpinFacingCheckMinW = 0.8;
-constexpr double kSpinMaxFacingAngleRad = 28.0 / 57.2957795;
+// 反小陀螺离去角迟滞(rad, ~3°)：避免在 leaving_angle 边界因单帧 EKF 抖动来回跳板
+constexpr double kLeavingAngleHysteresisRad = 3.0 / 57.2957795;
+// 静止/纯平移目标最大允许开火迎角
 constexpr double kStaticMaxFacingAngleRad = 55.0 / 57.2957795;
 // 单步角度跳变门限(rad, ~4.6°)：过滤跨板/异常跳变引起的假差分速度尖峰
 constexpr double kArmorSwitchJumpRad = 0.08;
@@ -32,6 +32,12 @@ Planner::Planner(const std::string & config_path)
   yaw_offset_ = tools::read<double>(yaml, "yaw_offset") / 57.3;
   pitch_offset_ = tools::read<double>(yaml, "pitch_offset") / 57.3;
   fire_thresh_ = tools::read<double>(yaml, "fire_thresh");
+  leaving_angle_ =
+    (yaml["leaving_angle"] ? yaml["leaving_angle"].as<double>() : 22.0) / 57.2957795;
+  max_fire_armor_angle_ =
+    (yaml["max_fire_armor_angle"] ? yaml["max_fire_armor_angle"].as<double>() : 26.0) / 57.2957795;
+  spin_select_speed_ =
+    yaml["spin_select_speed"] ? yaml["spin_select_speed"].as<double>() : 0.8;
   decision_speed_ = tools::read<double>(yaml, "decision_speed");
   high_speed_delay_time_ = tools::read<double>(yaml, "high_speed_delay_time");
   low_speed_delay_time_ = tools::read<double>(yaml, "low_speed_delay_time");
@@ -44,16 +50,16 @@ Plan Planner::plan(Target target, double bullet_speed)
 {
   // 0. Check bullet speed
   if (bullet_speed < 10 || bullet_speed > 25) {
-    bullet_speed = 22;
+    bullet_speed = 23;
   }
 
-  // 1. Predict fly_time (with hysteresis-stabilized armor selection)
+  // 1. Predict fly_time (with direction-aware anti-spin / hysteresis-stabilized armor selection)
   const auto initial_armors = target.armor_xyza_list();
   if (initial_armors.empty()) {
     selected_armor_id_ = -1;
     return {false};
   }
-  const int fly_id = select_armor_index(initial_armors, selected_armor_id_);
+  const int fly_id = select_armor_index(target, initial_armors, selected_armor_id_);
   const Eigen::Vector3d xyz = initial_armors[fly_id].head<3>();
   const double min_dist = xyz.head<2>().norm();
   auto bullet_traj = tools::Trajectory(bullet_speed, min_dist, xyz.z());
@@ -65,18 +71,17 @@ Plan Planner::plan(Target target, double bullet_speed)
 
   // 2. Get trajectory
   double yaw0;
-  double impact_delta = 0.0;
+  AimPoint center_aim{};
   double impact_spin_rate = 0.0;
+  Target impact_target = target;
   Trajectory traj;
   try {
-    const auto center_aim = aim(target, bullet_speed, selected_armor_id_);
+    center_aim = aim(target, bullet_speed, selected_armor_id_);
     selected_armor_id_ = center_aim.armor_id;
     yaw0 = center_aim.yaw;
-    // 在 get_trajectory 修改 target 前，记录预测命中时刻装甲板朝向与我方视线的夹角（0 = 正脸朝我）
     const Eigen::VectorXd impact_x = target.ekf_x();
-    const double center_yaw = std::atan2(impact_x[2], impact_x[0]);
-    impact_delta = std::abs(tools::limit_rad(debug_xyza[3] - center_yaw));
-    impact_spin_rate = std::abs(impact_x[7]);
+    impact_spin_rate =
+      (impact_x.size() >= 8 && std::isfinite(impact_x[7])) ? std::abs(impact_x[7]) : 0.0;
     traj = get_trajectory(target, yaw0, bullet_speed);
   } catch (const std::exception & e) {
     tools::logger()->warn("Unsolvable target {:.2f}", bullet_speed);
@@ -119,9 +124,21 @@ Plan Planner::plan(Target target, double bullet_speed)
       traj(0, HALF_HORIZON + shoot_offset_) - yaw_solver_->work->x(0, HALF_HORIZON + shoot_offset_),
       traj(2, HALF_HORIZON + shoot_offset_) -
         pitch_solver_->work->x(0, HALF_HORIZON + shoot_offset_)) < fire_thresh_;
-  const double max_facing_rad =
-    (impact_spin_rate > kSpinFacingCheckMinW) ? kSpinMaxFacingAngleRad : kStaticMaxFacingAngleRad;
-  plan.fire = mpc_ready && (impact_delta <= max_facing_rad);
+  const bool is_spinning = (impact_spin_rate >= spin_select_speed_);
+  const double max_facing_rad = is_spinning ? max_fire_armor_angle_ : kStaticMaxFacingAngleRad;
+  bool facing_ok = std::abs(center_aim.delta_angle) <= max_facing_rad;
+  if (facing_ok && is_spinning) {
+    // 同步前瞻 +20ms，确保即将切板离开窗口前提前停火，杜绝离去边沿漏弹
+    impact_target.predict(DT * shoot_offset_);
+    try {
+      const auto future_aim = aim(impact_target, bullet_speed, selected_armor_id_);
+      facing_ok = (future_aim.armor_id == selected_armor_id_) &&
+                  (std::abs(future_aim.delta_angle) <= max_facing_rad);
+    } catch (const std::exception &) {
+      facing_ok = false;
+    }
+  }
+  plan.fire = mpc_ready && facing_ok;
   return plan;
 }
 
@@ -189,8 +206,41 @@ void Planner::setup_pitch_solver(const std::string & config_path)
 }
 
 int Planner::select_armor_index(
-  const std::vector<Eigen::Vector4d> & armor_list, int preferred_id) const
+  const Target & target, const std::vector<Eigen::Vector4d> & armor_list, int preferred_id) const
 {
+  const Eigen::VectorXd ekf_x = target.ekf_x();
+  const double w = (ekf_x.size() >= 8 && std::isfinite(ekf_x[7])) ? ekf_x[7] : 0.0;
+
+  // 反小陀螺定向选板：沿旋转方向超过 leaving_angle 即放弃消失侧装甲板，提前切换至新转入侧
+  if (std::abs(w) >= spin_select_speed_ && armor_list.size() >= 3 && ekf_x.size() >= 3) {
+    const double center_yaw = std::atan2(ekf_x[2], ekf_x[0]);
+    const double spin_sign = (w > 0.0) ? 1.0 : -1.0;
+
+    int best_id = -1;
+    double best_progress = -1e10;
+    int fallback_id = 0;
+    double min_abs_delta = 1e10;
+
+    for (int i = 0; i < static_cast<int>(armor_list.size()); ++i) {
+      const double delta = tools::limit_rad(armor_list[i][3] - center_yaw);
+      const double abs_delta = std::abs(delta);
+      if (abs_delta < min_abs_delta) {
+        min_abs_delta = abs_delta;
+        fallback_id = i;
+      }
+
+      const double progress = spin_sign * delta;  // <0 新转入, 0 正对, >0 正在离去
+      const double leave_lim =
+        (i == preferred_id) ? (leaving_angle_ + kLeavingAngleHysteresisRad) : leaving_angle_;
+      if (progress <= leave_lim && progress > best_progress) {
+        best_progress = progress;
+        best_id = i;
+      }
+    }
+    return (best_id >= 0) ? best_id : fallback_id;
+  }
+
+  // 静止/低速/双板目标：保留最近距离 + 3cm 迟滞防抖选板
   int best_id = 0;
   double min_dist = 1e10;
   for (int i = 0; i < static_cast<int>(armor_list.size()); ++i) {
@@ -215,7 +265,7 @@ Planner::AimPoint Planner::aim(const Target & target, double bullet_speed, int p
   const auto armor_list = target.armor_xyza_list();
   if (armor_list.empty()) throw std::runtime_error("Empty armor list!");
 
-  const int chosen_id = select_armor_index(armor_list, preferred_id);
+  const int chosen_id = select_armor_index(target, armor_list, preferred_id);
   const Eigen::Vector4d & chosen = armor_list[chosen_id];
   const Eigen::Vector3d xyz = chosen.head<3>();
   const double dist = xyz.head<2>().norm();
@@ -225,13 +275,20 @@ Planner::AimPoint Planner::aim(const Target & target, double bullet_speed, int p
   const auto bullet_traj = tools::Trajectory(bullet_speed, dist, xyz.z());
   if (bullet_traj.unsolvable) throw std::runtime_error("Unsolvable bullet trajectory!");
 
-  return {tools::limit_rad(azim + yaw_offset_), -bullet_traj.pitch - pitch_offset_, chosen_id};
+  const Eigen::VectorXd ekf_x = target.ekf_x();
+  const double center_yaw =
+    (ekf_x.size() >= 3) ? std::atan2(ekf_x[2], ekf_x[0]) : azim;
+  const double delta_angle = tools::limit_rad(chosen[3] - center_yaw);
+
+  return {
+    tools::limit_rad(azim + yaw_offset_), -bullet_traj.pitch - pitch_offset_, chosen_id,
+    delta_angle};
 }
 
 Trajectory Planner::get_trajectory(Target & target, double yaw0, double bullet_speed)
 {
   Trajectory traj;
-  int traj_armor_id = selected_armor_id_;
+  int traj_armor_id = -1;
 
   target.predict(-DT * (HALF_HORIZON + 1));
   auto last = aim(target, bullet_speed, traj_armor_id);

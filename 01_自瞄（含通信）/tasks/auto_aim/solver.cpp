@@ -41,6 +41,9 @@ Solver::Solver(const std::string & config_path) : R_gimbal2world_(Eigen::Matrix3
   Eigen::Matrix<double, 1, 5> distort_coeffs(distort_coeffs_data.data());
   cv::eigen2cv(camera_matrix, camera_matrix_);
   cv::eigen2cv(distort_coeffs, distort_coeffs_);
+  if (yaml["armor_pitch_deg"]) {
+    armor_pitch_rad_ = yaml["armor_pitch_deg"].as<double>() * CV_PI / 180.0;
+  }
 }
 
 Eigen::Matrix3d Solver::R_gimbal2world() const { return R_gimbal2world_; }
@@ -93,7 +96,7 @@ std::vector<cv::Point2f> Solver::reproject_armor(
   auto sin_yaw = std::sin(yaw);
   auto cos_yaw = std::cos(yaw);
 
-  auto pitch = (name == ArmorName::outpost) ? -15.0 * CV_PI / 180.0 : 15.0 * CV_PI / 180.0;
+  auto pitch = (name == ArmorName::outpost) ? -15.0 * CV_PI / 180.0 : armor_pitch_rad_;
   auto sin_pitch = std::sin(pitch);
   auto cos_pitch = std::cos(pitch);
 
