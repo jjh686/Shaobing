@@ -361,7 +361,10 @@ void GimbalGetState(GimbalState *out)
     out->yaw_feedback_tick=0;
     out->pitch_feedback_tick=0;
     if (yaw_motor && yaw_motor->feedback_seen) {
-        out->yaw_mechanical_deg=yaw_motor->measure.total_angle-yaw_motor->startup_angle;
+        int32_t ecd_diff = (int32_t)yaw_motor->measure.ecd - (int32_t)YAW_CHASSIS_ALIGN_ECD;
+        if (ecd_diff >  4096) ecd_diff -= 8192;
+        if (ecd_diff < -4096) ecd_diff += 8192;
+        out->yaw_mechanical_deg = (float)ecd_diff * (360.0f / 8192.0f);
         out->yaw_mechanical_rate_rad_s=yaw_motor->measure.speed_aps*GIMBAL_RAD_PER_DEG;
         out->yaw_feedback_tick=yaw_motor->last_feedback_tick;
     }
