@@ -32,20 +32,27 @@ from nav_dashboard_core import (  # noqa: E402
     GLOBAL_COST_COLOR,
     LOCAL_COST_COLOR,
     MAP_FREE_COLOR,
+    MAX_ROUTE_WAYPOINTS,
     SENTINEL,
     DashboardState,
     GridLayer,
+    MissionBook,
+    RouteEditor,
+    RoutePose,
     SceneRenderer,
     TelemetryWriter,
     ViewTransform,
     compose_pose,
     grid_world_bounds,
+    route_poses,
     rgb_to_png,
     rgb_to_ppm,
     sample_layer,
+    validate_route_poses,
     wrap_angle,
 )
 from nav_dashboard_demo import DemoFeed  # noqa: E402
+from nav_live_dashboard import parse_args  # noqa: E402
 
 
 class ViewTransformTests(unittest.TestCase):
@@ -327,10 +334,78 @@ class StateTests(unittest.TestCase):
                 self.assertFalse(empty_writer.write(DashboardState().snapshot()))
             finally:
                 empty_writer.close()
-        # The feed adapter must remain read-only by construction.
+        # The adapter still never creates a topic publisher or enables the
+        # chassis.  Action writes are opt-in behind --allow-goals (tested below).
         ros_source = (TOOLS_DIR / "nav_dashboard_ros.py").read_text(encoding="utf-8")
         self.assertNotIn("create_publisher", ros_source)
-        self.assertNotIn("send_goal", ros_source)
+        self.assertNotIn("SetBool", ros_source)
+        self.assertIn("ActionClient", ros_source)
+
+
+class RouteModelTests(unittest.TestCase):
+    def test_headings_follow_route_and_last_keeps_approach_heading(self):
+        poses = route_poses([(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)])
+        self.assertEqual(len(poses), 3)
+        self.assertAlmostEqual(poses[0].yaw, 0.0)
+        self.assertAlmostEqual(poses[1].yaw, math.pi / 2)
+        self.assertAlmostEqual(poses[2].yaw, math.pi / 2)
+        # A single point behaves like a normal goal, keeping the robot heading.
+        single = route_poses([(1.0, 2.0)], fallback_yaw=-math.pi / 2)
+        self.assertEqual(single, (RoutePose(1.0, 2.0, -math.pi / 2),))
+        self.assertEqual(route_poses([]), ())
+
+    def test_editor_validates_spacing_finite_values_and_limits(self):
+        editor = RouteEditor(min_spacing_m=0.15, max_points=3)
+        self.assertEqual(editor.add(0.0, 0.0)[0], True)
+        self.assertEqual(editor.add(0.05, 0.0)[0], False)   # too close
+        self.assertEqual(editor.add(float("nan"), 1.0)[0], False)
+        self.assertEqual(editor.add(1.0, 0.0)[0], True)
+        self.assertEqual(editor.add(1.0, 1.0)[0], True)
+        self.assertEqual(editor.add(2.0, 2.0)[0], False)   # over limit
+        self.assertAlmostEqual(editor.length, 2.0)
+        self.assertEqual(len(editor.poses()), 3)
+        self.assertTrue(editor.undo())
+        self.assertEqual(len(editor.points), 2)
+        editor.clear()
+        self.assertEqual(editor.points, ())
+        self.assertFalse(editor.undo())
+        self.assertEqual(MAX_ROUTE_WAYPOINTS, 50)
+
+    def test_action_pose_validation_rejects_bad_values(self):
+        ok, clean = validate_route_poses(
+            [RoutePose(1.0, 2.0, 4.0), RoutePose(-0.5, 0.25, 0.0)]
+        )
+        self.assertTrue(ok)
+        self.assertEqual(len(clean), 2)
+        self.assertAlmostEqual(clean[0].yaw, wrap_angle(4.0))
+        for bad in (
+            [],
+            [RoutePose(float("nan"), 0.0, 0.0)],
+            [RoutePose(0.0, float("inf"), 0.0)],
+            [object()],
+        ):
+            self.assertFalse(validate_route_poses(bad)[0])
+        too_many = [RoutePose(float(i), 0.0, 0.0) for i in range(51)]
+        self.assertFalse(validate_route_poses(too_many)[0])
+
+    def test_mission_book_is_single_flight_and_ignores_stale_callbacks(self):
+        book = MissionBook()
+        self.assertFalse(book.snapshot().busy)
+        mission_id = book.reserve(3, "提交中")
+        self.assertIsNotNone(mission_id)
+        status = book.snapshot()
+        self.assertTrue(status.busy)
+        self.assertEqual((status.phase, status.remaining), ("sending", 3))
+        # A second reserve cannot overtake the in-flight mission.
+        self.assertIsNone(book.reserve(1, "重复"))
+        self.assertTrue(book.update(mission_id, "active", "执行中"))
+        self.assertEqual(book.snapshot().remaining, 3)
+        self.assertFalse(book.update(mission_id + 99, "succeeded", "旧回调"))
+        self.assertEqual(book.snapshot().phase, "active")
+        self.assertTrue(book.update(mission_id, "succeeded", "完成", remaining=0))
+        self.assertFalse(book.snapshot().busy)
+        next_id = book.reserve(1, "下一趟")
+        self.assertEqual(next_id, mission_id + 1)
 
 
 class DemoFeedTests(unittest.TestCase):
@@ -368,6 +443,58 @@ class DemoFeedTests(unittest.TestCase):
         finally:
             feed.stop()
         self.assertTrue(feed._thread is None or not feed._thread.is_alive())
+
+    def test_default_demo_is_read_only_until_explicit_opt_in(self):
+        read_only = DemoFeed(DashboardState())
+        self.assertFalse(read_only.writes_enabled)
+        self.assertFalse(read_only.goals_available())
+        ok, message = read_only.send_route([RoutePose(1.0, 1.0, 0.0)], "map")
+        self.assertFalse(ok)
+        self.assertIn("只读", message)
+        self.assertFalse(read_only.cancel_route()[0])
+
+    def test_demo_opt_in_send_cancel_and_complete_are_simulated(self):
+        state = DashboardState()
+        feed = DemoFeed(state, allow_goals=True)
+        self.assertTrue(feed.writes_enabled)
+        self.assertTrue(feed.goals_available())
+        poses = route_poses([(1.2, 1.2), (2.0, 1.2), (2.0, 2.0)])
+        ok, message = feed.send_route(poses, "map")
+        self.assertTrue(ok, message)
+        self.assertIn("DEMO", message)
+        active = feed.mission_status()
+        self.assertEqual(active.phase, "active")
+        self.assertEqual((active.waypoint_count, active.remaining), (3, 3))
+        self.assertFalse(feed.send_route(poses, "map")[0])
+        self.assertTrue(feed.cancel_route()[0])
+        self.assertEqual(feed.mission_status().phase, "canceled")
+        self.assertFalse(feed.mission_status().busy)
+        # Cancel unlocks a new simulated mission; complete it without waiting 3 s.
+        self.assertTrue(feed.send_route(poses[:1], "map")[0])
+        feed._demo_deadline = time.monotonic() - 1.0
+        feed.start()
+        try:
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                result = feed.mission_status()
+                if result.phase == "succeeded":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(feed.mission_status().phase, "succeeded")
+            self.assertFalse(feed.mission_status().busy)
+        finally:
+            feed.stop()
+
+
+class DashboardArgumentTests(unittest.TestCase):
+    def test_goal_writes_are_opt_in_by_default(self):
+        default = parse_args([])
+        self.assertFalse(default.allow_goals)
+        self.assertFalse(default.demo)
+        self.assertEqual(default.through_action, "/navigate_through_poses")
+        enabled = parse_args(["--allow-goals", "--demo"])
+        self.assertTrue(enabled.allow_goals)
+        self.assertTrue(enabled.demo)
 
 
 if __name__ == "__main__":

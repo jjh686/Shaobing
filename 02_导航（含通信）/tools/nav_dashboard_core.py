@@ -50,6 +50,9 @@ NAV_STATUS_ZH = {
     6: "已中止 ABORTED",
 }
 
+MISSION_BUSY_PHASES = ("sending", "active", "canceling")
+MAX_ROUTE_WAYPOINTS = 50
+
 CSV_FIELDS = [
     "wall_time",
     "ros_stamp_s",
@@ -191,6 +194,186 @@ def path_length(points) -> float:
             total += math.hypot(float(x) - previous[0], float(y) - previous[1])
         previous = (float(x), float(y))
     return total
+
+
+@dataclass(frozen=True)
+class RoutePose:
+    """One operator-selected waypoint in the fixed (map) frame."""
+
+    x: float
+    y: float
+    yaw: float
+
+
+def route_poses(points, fallback_yaw: float = 0.0) -> tuple[RoutePose, ...]:
+    """Give each point a heading towards the next one.
+
+    The final waypoint keeps the approach heading of the last segment.  A
+    single-point route uses the robot's current heading (or ``fallback_yaw``),
+    so selecting one point behaves like a normal Nav2 goal.
+    """
+    clean = tuple((float(x), float(y)) for x, y in points)
+    if not clean:
+        return ()
+    if len(clean) == 1:
+        return (RoutePose(clean[0][0], clean[0][1], wrap_angle(float(fallback_yaw))),)
+    poses = []
+    for index, (x, y) in enumerate(clean):
+        if index + 1 < len(clean):
+            nx, ny = clean[index + 1]
+            yaw = math.atan2(ny - y, nx - x)
+        else:
+            px, py = clean[index - 1]
+            yaw = math.atan2(y - py, x - px)
+        poses.append(RoutePose(x, y, wrap_angle(yaw)))
+    return tuple(poses)
+
+
+def validate_route_poses(poses, max_points: int = MAX_ROUTE_WAYPOINTS):
+    """Validate action poses before they can enter the outbound queue."""
+    try:
+        items = tuple(poses)
+    except TypeError:
+        return False, "航点数据无法读取"
+    if not items:
+        return False, "没有航点"
+    if len(items) > max_points:
+        return False, f"航点过多（最多 {max_points} 个）"
+    clean = []
+    for index, pose in enumerate(items, start=1):
+        try:
+            x = float(pose.x)
+            y = float(pose.y)
+            yaw = float(pose.yaw)
+        except (AttributeError, TypeError, ValueError):
+            return False, f"第 {index} 个航点缺少 x/y/yaw"
+        if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(yaw)):
+            return False, f"第 {index} 个航点包含非有限数值"
+        clean.append(RoutePose(x, y, wrap_angle(yaw)))
+    return True, tuple(clean)
+
+
+class RouteEditor:
+    """Operator waypoint list; pure model, shared by tests and the GUI."""
+
+    def __init__(
+        self,
+        min_spacing_m: float = 0.15,
+        max_points: int = MAX_ROUTE_WAYPOINTS,
+    ) -> None:
+        self.min_spacing_m = float(min_spacing_m)
+        self.max_points = int(max_points)
+        self._points: list[tuple[float, float]] = []
+
+    @property
+    def points(self) -> tuple[tuple[float, float], ...]:
+        return tuple(self._points)
+
+    @property
+    def length(self) -> float:
+        return path_length(self._points)
+
+    def add(self, x: float, y: float) -> tuple[bool, str]:
+        try:
+            x, y = float(x), float(y)
+        except (TypeError, ValueError):
+            return False, "航点坐标无效"
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return False, "航点坐标不是有限数值"
+        if len(self._points) >= self.max_points:
+            return False, f"最多添加 {self.max_points} 个航点"
+        if self._points:
+            px, py = self._points[-1]
+            distance = math.hypot(x - px, y - py)
+            if distance < self.min_spacing_m:
+                return (
+                    False,
+                    f"距上一航点仅 {distance:.2f} m，至少需要 {self.min_spacing_m:.2f} m",
+                )
+        self._points.append((x, y))
+        return True, f"已添加第 {len(self._points)} 个航点"
+
+    def undo(self) -> bool:
+        if not self._points:
+            return False
+        self._points.pop()
+        return True
+
+    def clear(self) -> None:
+        self._points.clear()
+
+    def poses(self, fallback_yaw: float = 0.0) -> tuple[RoutePose, ...]:
+        return route_poses(self._points, fallback_yaw=fallback_yaw)
+
+
+@dataclass(frozen=True)
+class MissionStatus:
+    mission_id: int = 0
+    phase: str = "idle"
+    message: str = ""
+    waypoint_count: int = 0
+    remaining: int | None = None
+    distance_remaining: float | None = None
+    updated_mono: float = 0.0
+
+    @property
+    def busy(self) -> bool:
+        return self.phase in MISSION_BUSY_PHASES
+
+
+class MissionBook:
+    """Thread-safe hand-off of mission state from ROS callbacks to the GUI."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._status = MissionStatus()
+
+    def snapshot(self) -> MissionStatus:
+        with self._lock:
+            return self._status
+
+    def reserve(self, waypoint_count: int, message: str) -> int | None:
+        with self._lock:
+            if self._status.busy:
+                return None
+            mission_id = self._status.mission_id + 1
+            count = int(waypoint_count)
+            self._status = MissionStatus(
+                mission_id=mission_id,
+                phase="sending",
+                message=message,
+                waypoint_count=count,
+                remaining=count,
+                distance_remaining=None,
+                updated_mono=time.monotonic(),
+            )
+            return mission_id
+
+    def update(
+        self,
+        mission_id: int,
+        phase: str,
+        message: str,
+        remaining: int | None = None,
+        distance_remaining: float | None = None,
+    ) -> bool:
+        with self._lock:
+            current = self._status
+            if current.mission_id != int(mission_id):
+                return False
+            self._status = replace(
+                current,
+                phase=str(phase),
+                message=str(message),
+                remaining=current.remaining if remaining is None else int(remaining),
+                distance_remaining=(
+                    current.distance_remaining
+                    if distance_remaining is None
+                    else float(distance_remaining)
+                ),
+                updated_mono=time.monotonic(),
+            )
+            return True
 
 
 def compose_pose(

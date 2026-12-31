@@ -14,7 +14,14 @@ import time
 
 import numpy as np
 
-from nav_dashboard_core import DashboardState, GridLayer, path_length, wrap_angle
+from nav_dashboard_core import (
+    DashboardState,
+    GridLayer,
+    MissionBook,
+    path_length,
+    validate_route_poses,
+    wrap_angle,
+)
 
 
 class DemoFeed:
@@ -42,12 +49,15 @@ class DemoFeed:
         (12.4, 2.9),
     )
 
-    def __init__(self, state: DashboardState):
+    def __init__(self, state: DashboardState, allow_goals: bool = False):
         self.state = state
+        self.writes_enabled = bool(allow_goals)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._padded_cost: np.ndarray | None = None
         self._path_len = path_length(self.WAYPOINTS)
+        self._mission = MissionBook()
+        self._demo_deadline: float | None = None
 
     # ---- Feed interface shared with RosFeed -------------------------------
     def transform_for(self, frame_id: str):
@@ -55,6 +65,48 @@ class DemoFeed:
         if frame_id in ("map", "odom"):
             return (0.0, 0.0, 0.0)
         return None
+
+    # ---- optional write interface (DEMO only, never touches ROS) -----------
+    def goals_available(self) -> bool:
+        return self.writes_enabled
+
+    def mission_status(self):
+        return self._mission.snapshot()
+
+    def send_route(self, poses, frame_id: str = "map"):
+        if not self.writes_enabled:
+            return False, "DEMO 当前为只读模式，请加 --allow-goals 预览手动航点"
+        ok, result = validate_route_poses(poses)
+        if not ok:
+            return False, result
+        if not str(frame_id).strip():
+            return False, "缺少目标坐标系"
+        count = len(result)
+        mission_id = self._mission.reserve(count, "DEMO 模拟提交中…")
+        if mission_id is None:
+            return False, "已有航点任务正在处理，请等待结束或先取消"
+        self._demo_deadline = time.monotonic() + 3.0
+        self._mission.update(
+            mission_id,
+            "active",
+            f"DEMO 模拟执行 {count} 个航点（未连接 ROS，车体动画仍走演示路线）",
+        )
+        return True, f"DEMO 模拟发送 {count} 个航点（没有向机器人发送任何指令）"
+
+    def cancel_route(self):
+        if not self.writes_enabled:
+            return False, "当前为只读模式"
+        status = self._mission.snapshot()
+        if not status.busy:
+            return False, "当前没有正在处理的航点任务"
+        self._demo_deadline = None
+        self._mission.update(
+            status.mission_id,
+            "canceled",
+            "DEMO 模拟取消（未连接 ROS）",
+            remaining=0,
+        )
+        return True, "DEMO 已模拟取消"
 
     def start(self) -> None:
         self._prepare()
@@ -212,6 +264,20 @@ class DemoFeed:
         last_local = 0.0
         while not self._stop.is_set():
             now = time.monotonic()
+            mission = self._mission.snapshot()
+            if (
+                mission.phase == "active"
+                and self._demo_deadline is not None
+                and now >= self._demo_deadline
+            ):
+                self._demo_deadline = None
+                self._mission.update(
+                    mission.mission_id,
+                    "succeeded",
+                    "DEMO 模拟完成（未连接 ROS，非实车证据）",
+                    remaining=0,
+                    distance_remaining=0.0,
+                )
             elapsed = now - started
             cycle = int(elapsed // cycle_seconds)
             phase = elapsed - cycle * cycle_seconds

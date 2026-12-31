@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Standalone, read-only live 2D dashboard for the sentry navigation stack.
+"""Standalone live 2D dashboard for the sentry navigation stack.
 
 Default topics match ``scripts/pb_real_nav.launch.py`` / ``local/pb_real_nav2.yaml``.
 Run through ``bash scripts/nav_dashboard.sh`` on the robot's Ubuntu desktop so
 ROS 2 Humble is sourced.  ``--demo`` previews the GUI with synthetic data and is
 always badged DEMO; it is not real-robot evidence.
+
+The default remains a read-only observer.  ``--allow-goals`` explicitly enables
+manual map clicks, multiple waypoints and one-button NavigateThroughPoses
+submission.  It never enables the chassis and is not a hardware emergency stop.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from pathlib import Path
 try:
     import tkinter as tk
     import tkinter.font as tkfont
+    from tkinter import messagebox
     import numpy as np
 except Exception as exc:  # pragma: no cover - depends on host packages
     sys.stderr.write(
@@ -33,6 +38,7 @@ from nav_dashboard_core import (
     DashboardSnapshot,
     DashboardState,
     NAV_STATUS_ZH,
+    RouteEditor,
     SceneRenderer,
     TelemetryWriter,
     ViewTransform,
@@ -54,6 +60,8 @@ ORANGE = "#FFB020"
 YELLOW = "#FFE066"
 AMBER = "#FFB84D"
 RED = "#FF5C6C"
+ROUTE_COLOR = "#FF7AD9"
+ROUTE_DARK = "#32122D"
 
 MAP_FREE_LEGEND = "#C8CFD8"
 MAP_OCC_LEGEND = "#394352"
@@ -63,7 +71,7 @@ LOCAL_LEGEND = "#FF4D6D"
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="烧饼哨兵独立实时导航看板（只读）",
+        description="烧饼哨兵独立实时导航看板（默认只读，可选手动航点写入）",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("--demo", action="store_true", help="合成数据预览界面（明确标注 DEMO，非实车）")
@@ -79,6 +87,16 @@ def parse_args(argv=None):
     parser.add_argument("--base-frame", default="base_footprint")
     parser.add_argument("--csv-dir", default=None, help="遥测 CSV 目录（默认 local/dashboard_logs）")
     parser.add_argument("--no-csv", action="store_true", help="不写遥测 CSV")
+    parser.add_argument(
+        "--allow-goals",
+        action="store_true",
+        help="显式开启写入：点击地图添加航点，并经 NavigateThroughPoses 一次发送；不使能底盘、不替代急停",
+    )
+    parser.add_argument(
+        "--through-action",
+        default="/navigate_through_poses",
+        help="Nav2 多航点动作名（仅 --allow-goals 时使用）",
+    )
     return parser.parse_args(argv)
 
 
@@ -114,6 +132,13 @@ class DashboardApp:
         self._state_color = None
         self._csv_status = ""
         self._root_dir = Path(__file__).resolve().parent.parent
+        self.allow_goals = bool(getattr(args, "allow_goals", False))
+        self._route = RouteEditor()
+        self._pan_origin = None
+        self._pan_moved = False
+        self._route_notice = ("", 0.0, MUTED)
+        self._route_button_sig = None
+        self._route_text_sig = None
 
         self._configure_window()
         self._configure_fonts()
@@ -125,7 +150,7 @@ class DashboardApp:
     def _configure_window(self):
         self.root.title("烧饼哨兵 · 导航实时看板")
         self.root.geometry(self.args.geometry)
-        self.root.minsize(1060, 680)
+        self.root.minsize(1100, 720)
         self.root.configure(bg=BG)
         if self.args.fullscreen:
             self.root.attributes("-fullscreen", True)
@@ -189,6 +214,7 @@ class DashboardApp:
         self.f_value = tkfont.Font(root=self.root, family=mono, size=10, weight="bold")
         self.f_number = tkfont.Font(root=self.root, family=mono, size=15, weight="bold")
         self.f_layer = tkfont.Font(root=self.root, family=ui, size=9)
+        self.f_button = tkfont.Font(root=self.root, family=ui, size=9, weight="bold")
 
     def _section(self, parent, text):
         tk.Label(parent, text=text, font=self.f_section, bg=PANEL, fg="#9FB4CD").pack(
@@ -228,7 +254,11 @@ class DashboardApp:
         ).pack(anchor="w")
         tk.Label(
             title_box,
-            text="SENTRY NAV LIVE DASHBOARD  ·  READ-ONLY ROS 2 VISUALIZER",
+            text=(
+                "SENTRY NAV LIVE DASHBOARD  ·  MANUAL WAYPOINT CONTROL  ·  OPT-IN"
+                if self.allow_goals
+                else "SENTRY NAV LIVE DASHBOARD  ·  READ-ONLY ROS 2 VISUALIZER"
+            ),
             font=self.f_sub,
             bg=PANEL,
             fg=MUTED,
@@ -277,6 +307,9 @@ class DashboardApp:
             bd=0,
         )
         self.canvas.grid(row=0, column=0, sticky="nsew")
+        canvas_wrap.rowconfigure(0, weight=1)
+        canvas_wrap.rowconfigure(1, weight=0)
+        self._build_route_bar(canvas_wrap)
 
         sidebar = tk.Frame(main, bg=PANEL, width=334)
         sidebar.grid(row=0, column=1, sticky="ns", padx=(0, 14), pady=(12, 8))
@@ -396,7 +429,11 @@ class DashboardApp:
         bar.grid_propagate(False)
         tk.Label(
             bar,
-            text="只读观察器 · 仅订阅话题与 TF · 不发布控制、目标或使能指令",
+            text=(
+                "手动航点模式 · 仅发送 Nav2 多航点目标 · 不使能底盘 · 不能让车辆立即停止，硬件急停优先"
+                if self.allow_goals
+                else "只读观察器 · 仅订阅话题与 TF · 不发布控制、目标或使能指令"
+            ),
             font=self.f_tiny,
             bg="#060A10",
             fg="#6E8098",
@@ -404,6 +441,124 @@ class DashboardApp:
         tk.Label(
             bar, textvariable=self._csv_var, font=self.f_tiny, bg="#060A10", fg="#8FA4BE"
         ).pack(side="right", padx=14)
+
+    def _build_route_bar(self, parent):
+        bar = tk.Frame(
+            parent,
+            bg=PANEL_2,
+            highlightthickness=1,
+            highlightbackground=LINE,
+        )
+        bar.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        bar.columnconfigure(0, weight=1)
+
+        top = tk.Frame(bar, bg=PANEL_2)
+        top.grid(row=0, column=0, sticky="ew", padx=12, pady=(8, 4))
+        tk.Label(
+            top,
+            text="手动航点  /  MANUAL ROUTE",
+            font=self.f_section,
+            bg=PANEL_2,
+            fg=ROUTE_COLOR,
+        ).pack(side="left")
+        if not self.allow_goals:
+            chip_text, chip_bg, chip_fg = "只读", "#132131", MUTED
+        elif self.demo:
+            chip_text, chip_bg, chip_fg = "DEMO 写入预览", "#3A2A0A", ORANGE
+        else:
+            chip_text, chip_bg, chip_fg = "写入已开启", "#3A2A0A", AMBER
+        tk.Label(
+            top,
+            text=chip_text,
+            font=self.f_tiny,
+            bg=chip_bg,
+            fg=chip_fg,
+            padx=8,
+            pady=2,
+        ).pack(side="left", padx=(10, 0))
+        self.route_metrics_var = tk.StringVar(master=self.root, value="0 / 50 点 · 0.00 m")
+        tk.Label(
+            top,
+            textvariable=self.route_metrics_var,
+            font=self.f_small,
+            bg=PANEL_2,
+            fg="#B8C6D9",
+        ).pack(side="right")
+
+        actions = tk.Frame(bar, bg=PANEL_2)
+        actions.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 5))
+        self.undo_button = self._route_button(
+            actions, "撤销上一步", self._undo_waypoint
+        )
+        self.undo_button.pack(side="left")
+        self.clear_button = self._route_button(actions, "清空航点", self._clear_waypoints)
+        self.clear_button.pack(side="left", padx=(6, 0))
+        self.send_button = self._route_button(
+            actions, "发送航点", self._send_waypoints, primary=True
+        )
+        self.send_button.pack(side="left", padx=(6, 0))
+        self.cancel_button = self._route_button(
+            actions, "取消任务", self._cancel_mission, danger=True
+        )
+        self.cancel_button.pack(side="left", padx=(6, 0))
+        tk.Label(
+            actions,
+            text=(
+                "左键点击加航点 · 拖动平移 · 滚轮缩放"
+                if self.allow_goals
+                else "只读模式：不选点、不发送"
+            ),
+            font=self.f_tiny,
+            bg=PANEL_2,
+            fg=MUTED,
+        ).pack(side="right")
+
+        self.route_state_var = tk.StringVar(
+            master=self.root,
+            value=(
+                "写入已开启 · 等待地图与新鲜位姿"
+                if self.allow_goals
+                else "只读 · 加 --allow-goals 后可点击地图选点并发送"
+            ),
+        )
+        self.route_state_label = tk.Label(
+            bar,
+            textvariable=self.route_state_var,
+            font=self.f_small,
+            bg=PANEL_2,
+            fg=MUTED,
+            anchor="w",
+        )
+        self.route_state_label.grid(
+            row=2, column=0, sticky="ew", padx=12, pady=(0, 8)
+        )
+        self._update_route_buttons(False, False, False, False)
+
+    def _route_button(self, parent, text, command, primary=False, danger=False):
+        if danger:
+            bg, active_bg, fg = "#4A2028", "#6A2C38", "#FFC1C9"
+        elif primary:
+            bg, active_bg, fg = "#17583D", "#247A54", "#B9FFD5"
+        else:
+            bg, active_bg, fg = "#17263A", "#243B57", TEXT
+        return tk.Button(
+            parent,
+            text=text,
+            command=command,
+            font=self.f_button,
+            bg=bg,
+            fg=fg,
+            activebackground=active_bg,
+            activeforeground=fg,
+            disabledforeground="#5D6B7E",
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            padx=12,
+            pady=5,
+            cursor="hand2",
+            state=tk.DISABLED if not self.allow_goals else tk.NORMAL,
+        )
 
     def _init_csv(self):
         if self.demo:
@@ -444,6 +599,8 @@ class DashboardApp:
         self.root.bind_all("<KeyPress-F>", self._fit_now)
         self.root.bind_all("<KeyPress-c>", self._clear_trail)
         self.root.bind_all("<KeyPress-C>", self._clear_trail)
+        self.root.bind_all("<Control-z>", self._undo_waypoint)
+        self.root.bind_all("<Control-Z>", self._undo_waypoint)
         self.root.bind_all("<KeyPress-plus>", lambda _event: self._zoom_by(1.18))
         self.root.bind_all("<KeyPress-equal>", lambda _event: self._zoom_by(1.18))
         self.root.bind_all("<KeyPress-minus>", lambda _event: self._zoom_by(1 / 1.18))
@@ -454,6 +611,7 @@ class DashboardApp:
         self.canvas.bind("<ButtonPress-1>", self._pan_start)
         self.canvas.bind("<B1-Motion>", self._pan_move)
         self.canvas.bind("<ButtonRelease-1>", self._pan_end)
+        self.canvas.bind("<Button-3>", self._undo_waypoint)
 
     # ---- view control ------------------------------------------------------
     def _default_view(self):
@@ -513,10 +671,18 @@ class DashboardApp:
 
     def _pan_start(self, event):
         self._pan_anchor = (event.x, event.y)
+        self._pan_origin = (event.x, event.y)
+        self._pan_moved = False
 
     def _pan_move(self, event):
-        if self._pan_anchor is None or self._view is None:
+        if self._pan_anchor is None or self._pan_origin is None or self._view is None:
             return
+        if not self._pan_moved:
+            if math.hypot(
+                event.x - self._pan_origin[0], event.y - self._pan_origin[1]
+            ) < 5.0:
+                return
+            self._pan_moved = True
         dx = event.x - self._pan_anchor[0]
         dy = event.y - self._pan_anchor[1]
         self._pan_anchor = (event.x, event.y)
@@ -525,11 +691,308 @@ class DashboardApp:
             self._auto_fit = False
             self._dirty = True
 
-    def _pan_end(self, _event):
+    def _pan_end(self, event):
+        moved = self._pan_moved
         self._pan_anchor = None
+        self._pan_origin = None
+        self._pan_moved = False
+        if not moved:
+            self._on_map_click(event.x, event.y)
 
     def _clear_trail(self, _event=None):
         self.state.clear_trail()
+
+    # ---- optional manual waypoint editing ----------------------------------
+    def _mission_snapshot(self):
+        getter = getattr(self.feed, "mission_status", None)
+        if getter is None:
+            return None
+        try:
+            return getter()
+        except Exception:
+            return None
+
+    def _set_route_notice(self, text, color=AMBER, duration=4.0):
+        self._route_notice = (str(text), time.monotonic() + float(duration), color)
+
+    def _route_frame(self, snapshot: DashboardSnapshot):
+        layer = snapshot.map
+        if layer is None:
+            return None
+        frame = (layer.frame_id or self.args.fixed_frame).strip().lstrip("/")
+        return frame or None
+
+    def _on_map_click(self, px, py):
+        if not self.allow_goals:
+            self._set_route_notice(
+                "当前为只读模式；请用 --allow-goals 重新启动后再点击选点", AMBER, 4.5
+            )
+            return
+        mission = self._mission_snapshot()
+        if mission is not None and mission.busy:
+            self._set_route_notice("航点任务执行中，路线已锁定；可点击“取消任务”", AMBER, 3.5)
+            return
+        snapshot = self.state.snapshot()
+        if self._view is None or snapshot.map is None:
+            self._set_route_notice("等待静态地图 /map 后再点击选点", AMBER, 3.5)
+            return
+        width, height = self._canvas_size
+        if not (0 <= px < width and 0 <= py < height):
+            return
+        frame = self._route_frame(snapshot)
+        if frame is None:
+            self._set_route_notice("地图缺少坐标系，无法选点", RED, 4.0)
+            return
+        tf = self.feed.transform_for(frame)
+        if tf is None:
+            self._set_route_notice(f"等待 TF {self.args.fixed_frame}←{frame}", AMBER, 3.5)
+            return
+        fixed_x, fixed_y = self._view.pixel_to_world(px, py)
+        xmin, ymin, xmax, ymax = grid_world_bounds(snapshot.map, tf)
+        if not (xmin <= fixed_x <= xmax and ymin <= fixed_y <= ymax):
+            self._set_route_notice("点击位置不在静态地图范围内，未添加航点", RED, 3.5)
+            return
+        tx, ty, yaw = tf
+        dx, dy = fixed_x - tx, fixed_y - ty
+        c, s = math.cos(yaw), math.sin(yaw)
+        map_x = c * dx + s * dy
+        map_y = -s * dx + c * dy
+        ok, message = self._route.add(map_x, map_y)
+        if ok:
+            self._set_route_notice(
+                f"{message}（{frame} {map_x:+.2f}, {map_y:+.2f} m）", ROUTE_COLOR, 3.5
+            )
+        else:
+            self._set_route_notice(message, RED, 3.5)
+        self._route_button_sig = None
+
+    def _undo_waypoint(self, _event=None):
+        mission = self._mission_snapshot()
+        if mission is not None and mission.busy:
+            self._set_route_notice("航点任务执行中，路线已锁定", AMBER, 3.0)
+            return
+        if not self.allow_goals:
+            return
+        if self._route.undo():
+            self._set_route_notice(f"已撤销，剩余 {len(self._route.points)} 个航点", MUTED, 2.5)
+        else:
+            self._set_route_notice("没有可撤销的航点", MUTED, 2.0)
+        self._route_button_sig = None
+
+    def _clear_waypoints(self):
+        mission = self._mission_snapshot()
+        if mission is not None and mission.busy:
+            self._set_route_notice("航点任务执行中，路线已锁定", AMBER, 3.0)
+            return
+        if not self.allow_goals:
+            return
+        count = len(self._route.points)
+        if count == 0:
+            self._set_route_notice("当前没有手动航点", MUTED, 2.0)
+            return
+        self._route.clear()
+        self._set_route_notice(f"已清空 {count} 个手动航点", MUTED, 2.5)
+        self._route_button_sig = None
+
+    def _send_waypoints(self):
+        if not self.allow_goals:
+            self._set_route_notice("当前为只读模式，不能发送航点", AMBER, 4.0)
+            return
+        mission = self._mission_snapshot()
+        if mission is not None and mission.busy:
+            self._set_route_notice("已有航点任务正在执行，请等待结束或先取消", AMBER, 4.0)
+            return
+        snapshot = self.state.snapshot()
+        if snapshot.map is None:
+            self._set_route_notice("等待静态地图 /map 后再发送", AMBER, 4.0)
+            return
+        if not self._route.points:
+            self._set_route_notice("请先在地图上左键点击添加至少一个航点", AMBER, 4.0)
+            return
+        pose = snapshot.pose
+        if pose is None or snapshot.now_mono - pose.received_mono > 1.0:
+            self._set_route_notice("当前位姿 TF 未就绪或已过期，暂不发送", AMBER, 4.0)
+            return
+        if not self.demo:
+            status = snapshot.action_status
+            age = (
+                snapshot.now_mono - snapshot.action_status_mono
+                if snapshot.action_status_mono is not None
+                else None
+            )
+            if status in (1, 2, 3) and age is not None and age <= 15.0:
+                self._set_route_notice(
+                    "检测到 NavigateToPose 单目标正在执行；请等待结束或先在 RViz 取消", AMBER, 4.5
+                )
+                return
+        available = False
+        try:
+            available = bool(self.feed.goals_available())
+        except Exception:
+            available = False
+        if not available:
+            action_name = getattr(self.args, "through_action", "/navigate_through_poses")
+            self._set_route_notice(
+                f"Nav2 动作服务器 {action_name} 尚未就绪，航点未发送", RED, 4.5
+            )
+            return
+        frame = self._route_frame(snapshot)
+        if frame is None:
+            self._set_route_notice("地图缺少坐标系，无法发送", RED, 4.0)
+            return
+        poses = self._route.poses(fallback_yaw=pose.yaw)
+        last = poses[-1]
+        message = (
+            f"将向 Nav2 发送 {len(poses)} 个手动航点（坐标系 {frame}）。\n"
+            f"路线折线长度约 {self._route.length:.2f} m；终点 "
+            f"({last.x:+.2f}, {last.y:+.2f})。\n\n"
+            "确认底盘已使能、场地清空且硬件急停可用。\n"
+            "确认后车辆会立即按 Nav2 规划行驶；本看板不会使能底盘，"
+            "也不能让车辆立即停止。"
+        )
+        if not messagebox.askokcancel(
+            "发送航点路线？",
+            message,
+            icon="warning",
+            parent=self.root,
+            default=messagebox.CANCEL,
+        ):
+            self._set_route_notice("已取消发送，手动航点保留", AMBER, 3.0)
+            return
+        try:
+            ok, result = self.feed.send_route(poses, frame)
+        except Exception as exc:
+            ok, result = False, f"发送异常: {exc}"
+        if not ok:
+            self._set_route_notice(result, RED, 5.0)
+        else:
+            self._route_notice = ("", 0.0, MUTED)
+        self._route_button_sig = None
+
+    def _cancel_mission(self):
+        if not self.allow_goals:
+            self._set_route_notice("当前为只读模式", AMBER, 3.0)
+            return
+        mission = self._mission_snapshot()
+        if mission is None or not mission.busy:
+            self._set_route_notice("当前没有正在处理的航点任务", MUTED, 2.5)
+            return
+        try:
+            ok, result = self.feed.cancel_route()
+        except Exception as exc:
+            ok, result = False, f"取消请求异常: {exc}"
+        if not ok:
+            self._set_route_notice(result, RED, 4.5)
+        else:
+            self._route_notice = ("", 0.0, MUTED)
+        self._route_button_sig = None
+
+    def _update_route_buttons(self, can_edit, can_send, can_cancel, _initial=False):
+        states = (
+            (self.undo_button, can_edit and bool(self._route.points), "撤销上一步"),
+            (self.clear_button, can_edit and bool(self._route.points), "清空航点"),
+            (
+                self.send_button,
+                can_send and bool(self._route.points),
+                f"发送 {len(self._route.points)} 个航点"
+                if self._route.points
+                else "发送航点",
+            ),
+            (self.cancel_button, can_cancel, "取消任务"),
+        )
+        for button, enabled, text in states:
+            if button.cget("text") != text:
+                button.config(text=text)
+            state = tk.NORMAL if enabled else tk.DISABLED
+            if button.cget("state") != state:
+                button.config(state=state)
+
+    def _refresh_route_bar(self, snapshot: DashboardSnapshot, now: float):
+        mission = self._mission_snapshot()
+        busy = bool(mission is not None and mission.busy)
+        goals_ok = False
+        if self.allow_goals:
+            try:
+                goals_ok = bool(self.feed.goals_available())
+            except Exception:
+                goals_ok = False
+        pose = snapshot.pose
+        pose_fresh = pose is not None and snapshot.now_mono - pose.received_mono <= 1.0
+        external_active = False
+        if self.allow_goals and not self.demo:
+            age = (
+                snapshot.now_mono - snapshot.action_status_mono
+                if snapshot.action_status_mono is not None
+                else None
+            )
+            external_active = (
+                snapshot.action_status in (1, 2, 3) and age is not None and age <= 15.0
+            )
+        can_edit = (
+            self.allow_goals and not busy and snapshot.map is not None
+        )
+        can_send = (
+            can_edit
+            and bool(self._route.points)
+            and goals_ok
+            and pose_fresh
+            and not external_active
+        )
+        can_cancel = self.allow_goals and busy
+        signature = (
+            can_edit,
+            can_send,
+            can_cancel,
+            len(self._route.points),
+            self.allow_goals,
+            goals_ok,
+            pose_fresh,
+            external_active,
+            busy,
+            mission.phase if mission is not None else "",
+        )
+        if signature != self._route_button_sig:
+            self._route_button_sig = signature
+            self._update_route_buttons(can_edit, can_send, can_cancel)
+        metrics = f"{len(self._route.points)} / {self._route.max_points} 点 · {self._route.length:.2f} m"
+        self._set_var(self.route_metrics_var, metrics)
+
+        notice_text, notice_until, notice_color = self._route_notice
+        if notice_text and now < notice_until:
+            text, color = notice_text, notice_color
+        elif not self.allow_goals:
+            text = "只读 · 加 --allow-goals 后可点击地图选点并发送"
+            color = MUTED
+        elif busy and mission is not None:
+            text = mission.message or "航点任务处理中…"
+            if mission.remaining is not None and mission.phase in ("sending", "active"):
+                text = f"{text} · 剩余 {mission.remaining} 点"
+            color = CYAN if mission.phase == "active" else AMBER
+        elif external_active:
+            text = "检测到 NavigateToPose 单目标正在执行；多航点发送已锁定"
+            color = AMBER
+        elif not goals_ok:
+            action_name = getattr(self.args, "through_action", "/navigate_through_poses")
+            text = f"动作服务器 {action_name} 未就绪；可先选点，暂不能发送"
+            color = AMBER
+        elif not pose_fresh:
+            text = "等待新鲜位姿 TF；可先选点，暂不能发送"
+            color = AMBER
+        elif not self._route.points:
+            if self.demo:
+                text = "DEMO 航点控制预览（未连接 ROS）· 左键点击地图添加航点"
+            else:
+                text = "写入已开启 · 左键点击地图添加航点；拖动仍为平移"
+            color = ROUTE_COLOR
+        else:
+            text = (
+                f"已选 {len(self._route.points)} 个航点 · 点击“发送”并确认后由 Nav2 规划执行"
+            )
+            color = TEXT
+        if self._route_text_sig != (text, color):
+            self._route_text_sig = (text, color)
+            self._set_var(self.route_state_var, text)
+            self.route_state_label.config(fg=color)
 
     # ---- drawing -----------------------------------------------------------
     def _rebuild_scene(self, snapshot: DashboardSnapshot):
@@ -627,6 +1090,67 @@ class DashboardApp:
             canvas.create_line(px - 13, py, px + 13, py, fill=YELLOW, width=1.5, tags=("dyn",))
             canvas.create_line(px, py - 13, px, py + 13, fill=YELLOW, width=1.5, tags=("dyn",))
 
+        manual_points = self._route.points
+        if manual_points:
+            manual_poses = self._route.poses(
+                fallback_yaw=snapshot.pose.yaw if snapshot.pose is not None else 0.0
+            )
+            if len(manual_poses) >= 2:
+                flat = []
+                for waypoint in manual_poses:
+                    px, py = view.world_to_pixel(waypoint.x, waypoint.y)
+                    flat.extend((px, py))
+                canvas.create_line(
+                    *flat,
+                    fill=ROUTE_DARK,
+                    width=6,
+                    dash=(7, 5),
+                    capstyle="round",
+                    tags=("dyn",),
+                )
+                canvas.create_line(
+                    *flat,
+                    fill=ROUTE_COLOR,
+                    width=2.2,
+                    dash=(7, 5),
+                    capstyle="round",
+                    tags=("dyn",),
+                )
+            for index, waypoint in enumerate(manual_poses, start=1):
+                px, py = view.world_to_pixel(waypoint.x, waypoint.y)
+                radius = 11.0
+                canvas.create_oval(
+                    px - radius,
+                    py - radius,
+                    px + radius,
+                    py + radius,
+                    fill="#2B1228",
+                    outline=ROUTE_COLOR,
+                    width=2.2,
+                    tags=("dyn",),
+                )
+                canvas.create_text(
+                    px,
+                    py,
+                    text=str(index),
+                    fill="#FFF2FB",
+                    font=self.f_date,
+                    tags=("dyn",),
+                )
+                ux = math.cos(waypoint.yaw)
+                uy = -math.sin(waypoint.yaw)
+                canvas.create_line(
+                    px + ux * (radius + 1),
+                    py + uy * (radius + 1),
+                    px + ux * (radius + 11),
+                    py + uy * (radius + 11),
+                    fill=ROUTE_COLOR,
+                    width=2.2,
+                    arrow="last",
+                    arrowshape=(7, 9, 3),
+                    tags=("dyn",),
+                )
+
         pose = snapshot.pose
         if pose is not None:
             fresh = snapshot.now_mono - pose.received_mono <= 1.0
@@ -713,7 +1237,13 @@ class DashboardApp:
         pose_fresh = pose_age is not None and pose_age <= 1.0
 
         if self.demo:
-            self._set_badge("● DEMO 合成预览 · 非实车", "#3A2A0A", ORANGE)
+            self._set_badge(
+                "● DEMO 航点控制 · 非实车"
+                if self.allow_goals
+                else "● DEMO 合成预览 · 非实车",
+                "#3A2A0A",
+                ORANGE,
+            )
         elif pose_fresh and snapshot.map is not None:
             self._set_badge("● LIVE 实时数据", "#0D2B20", GREEN)
         elif pose_fresh:
@@ -844,6 +1374,7 @@ class DashboardApp:
             snapshot = self.state.snapshot()
             self._last_snapshot = snapshot
             self._refresh_hud(snapshot, now)
+            self._refresh_route_bar(snapshot, now)
             self._maybe_write_csv(snapshot, now)
             if self._view is None:
                 self._view = self._fit_view_for(snapshot)
@@ -911,7 +1442,7 @@ def _make_feed(state: DashboardState, args):
     if args.demo:
         from nav_dashboard_demo import DemoFeed
 
-        return DemoFeed(state)
+        return DemoFeed(state, allow_goals=bool(getattr(args, "allow_goals", False)))
     try:
         from nav_dashboard_ros import RosFeed
     except Exception as exc:
@@ -924,7 +1455,7 @@ def _make_feed(state: DashboardState, args):
         return RosFeed(state, args)
     except Exception as exc:
         raise SystemExit(
-            "无法初始化只读 ROS 2 节点: %s\n"
+            "无法初始化 ROS 2 看板节点: %s\n"
             "请确认已 source /opt/ros/humble/setup.bash 且 ROS_DOMAIN_ID 与导航一致。" % exc
         ) from exc
 

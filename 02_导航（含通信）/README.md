@@ -49,7 +49,7 @@ bash scripts/nav_stop.sh
 
 ### 手动选点让 Nav2 规划并执行（单目标）
 
-适用于上面的 `pb_real_nav` 静态地图导航。操作员手动在 RViz 地图上选目标位置和朝向；全局路径由 Nav2 规划器生成，控制器跟随，遇到新障碍时由行为树重规划。当前看板只读，不能在页面上点目标；请使用 RViz 的 **Nav2 Goal** 工具，或通过代码向 `navigate_to_pose` 动作发送目标。
+适用于上面的 `pb_real_nav` 静态地图导航。操作员手动在 RViz 地图上选目标位置和朝向；全局路径由 Nav2 规划器生成，控制器跟随，遇到新障碍时由行为树重规划。看板默认只读，不能在页面上点目标；请使用 RViz 的 **Nav2 Goal** 工具，或通过代码向 `navigate_to_pose` 动作发送目标。若要先选好几个点、再一键发送整条路线，请看下面的[看板内手动选点（多航点）](#看板内手动选点多航点)。
 
 1. 在 `02_导航（含通信）` 目录启动 `bash scripts/pb_nav_start.sh`，等待自动重定位完成；确认 RViz 中地图、当前位姿和 TF 正常，场地无人无物、遥控急停可用。
 2. 确认底盘 READY/STOP 握手和云台状态正常后，单独执行使能；返回 `success: true` 才会接受新的速度指令：
@@ -69,12 +69,12 @@ bash scripts/nav_stop.sh
 注意：
 
 - 仓库的 `local/pb_real_nav.rviz` 原来使用 `rviz_default_plugins/SetGoal` 发布 `/goal_pose`，但本启动的 Nav2 没有节点订阅该话题；该工具不能可靠触发导航。现已改为 `nav2_rviz_plugins/GoalTool`（发送 `navigate_to_pose` 动作），并加入 `Navigation 2` 面板。ROS 2 侧需安装 `ros2-<发行版>-nav2-rviz-plugins`（apt 包名通常为 `ros-humble-nav2-rviz-plugins` 或 `ros-jazzy-nav2-rviz-plugins`）；若工具栏看不到 `Nav2 Goal`，先确认该包已 source。
-- 单目标导航每次只接受一个目标；重新选点会替换当前目标。要依次经过多个手动航点，当前 `pb_real_nav` 没有启动旧的 `waypoint_editor`，可以先到达一个点再选下一个；要一次发送整条航点路线则需要接入多航点功能。
+- 单目标导航每次只接受一个目标；重新选点会替换当前目标。`pb_real_nav` 没有启动旧的 `waypoint_editor`；如果要一次发送整条手动航点路线，用下面看板的 `--allow-goals` 多航点模式（发送 `NavigateThroughPoses`）。不要同时用 RViz 单目标工具和看板争抢同一个导航动作。
 - 本入口没有 `motion_gate`，依赖底盘通信的握手、看门狗和命令超时保护；软件禁能不是硬件急停，实验中必须保留独立急停手段。首次测试建议低速、空旷场地，并有人看护。
 
-## 独立实时导航看板（`nav_dashboard`，只读）
+## 独立实时导航看板（`nav_dashboard`）
 
-不依赖 RViz/Foxglove 的独立 2D 俯视实时看板，用于在机器人自己的桌面上直接看到“机器人正在怎么走、代价和路径是什么”。它**只订阅** `/map`、全局/局部代价地图、`/plan`、`/navigate_to_pose/_action/status` 和 TF，不创建任何发布者，不发送目标、速度或 `/set_enabled`，也不启动/停止导航，因此可与 `pb_nav_start.sh` 同时运行，无需改导航配置。
+不依赖 RViz/Foxglove 的独立 2D 俯视实时看板，用于在机器人自己的桌面上直接看到“机器人正在怎么走、代价和路径是什么”。**默认完全只读**：只订阅 `/map`、全局/局部代价地图、`/plan`、`/navigate_to_pose/_action/status` 和 TF，不创建任何发布者，不发送目标、速度或 `/set_enabled`，也不启动/停止导航，因此可与 `pb_nav_start.sh` 同时运行，无需改导航配置。
 
 ![独立导航看板 DEMO 合成预览（非实车证据）](docs/nav_dashboard_demo.png)
 
@@ -89,7 +89,31 @@ bash scripts/nav_dashboard.sh
 
 # 可选：换窗口尺寸或全屏；按 Q / Esc 退出
 bash scripts/nav_dashboard.sh --geometry 1600x900 --fullscreen
+
+# 可选：显式开启“地图点选 + 多航点一键发送”（写入 opt-in，见下文）
+bash scripts/nav_dashboard.sh --allow-goals
 ```
+
+### 看板内手动选点（多航点）
+
+加 `--allow-goals` 才开启手动航点编辑；不加时看板仍然只读，点击地图不会选点。写入模式只多做两件事：在地图上维护本地航点列表，以及在明确确认后创建 `NavigateThroughPoses` 动作客户端并发送**一个整路线目标**。
+
+![看板内手动航点 DEMO 预览（5 个航点，非实车证据）](docs/nav_dashboard_manual_route_demo.png)
+
+- **仍然不创建发布者，不调用 `/set_enabled`，不发送速度，不启动/停止导航**。看板不替你使能底盘；真实执行前仍要按上面的单目标章节启动导航、等待自动重定位、确认位姿和场地安全，再单独使能底盘。
+- **手动发送不是急停**。点击“取消任务”只对本看板提交的该动作目标请求取消，不保证车辆立即停住；需要停车时优先按硬件急停和上面的底盘禁能流程处理。底盘禁能前不要指望关看板会停车。
+- **发送前会检查**：静态地图已就绪、动作服务器已就绪、位姿新鲜、路线非空、没有本看板任务在忙；真实模式还检查没有正在执行的 `NavigateToPose` 单目标（避免与 RViz 抢动作）。忙碌、轨迹任务发送中或等待位姿时按钮锁定/状态会明确提示原因。
+
+操作步骤：
+
+1. 按上面启动 `pb_nav_start.sh` 并等待自动重定位完成，确认地图、当前位姿正常、场地无人无物且硬件急停可用。
+2. 需要实车执行时，确认底盘握手机制正常后**单独**调用 `/chassis_comm/set_enabled`（`data: true`）；看板不做这一步。
+3. 启动 `bash scripts/nav_dashboard.sh --allow-goals`。真实模式看板底部会显示“写入已开启”；若是 `--demo --allow-goals` 则明确显示“DEMO 写入预览”，只模拟界面，不会连接 ROS 或驱动车辆。
+4. 在静态地图内**左键单击**加航点；可连续点多个点（最多 50 个，相邻点至少 0.15 m）。航点用粉色编号圆点和连线显示，编号旁的小箭头指向下一航点；最后一点的朝向沿用进入方向。点在地图外、等待 `/map` 或没有新鲜 TF 时不会加入，并会在下方状态行提示原因。
+5. 用“撤销上一步”、右键或 `Ctrl+Z` 撤回最后一个航点，用“清空航点”清空整条路线。确认路线方向和避障间距后，点击 **“发送 N 个航点”**，在确认框中核实“底盘已另行使能、场地清空、急停可用”。看板只发这一个动作目标，不会自动分段使能或发速度。
+6. 发送后任务处于提交/执行/取消中时路线锁定，不能继续加点；状态行显示 DEMO 模拟或真实 Nav2 反馈。完成后路线仍留在画面上供复盘，可清空后重新规划。
+
+**真实 ROS 链路说明（重要）**：本次改动只在离线单元测试和 DEMO 看板做了验证，真实 `NavigateThroughPoses` 动作链路**尚未在实车/ROS 环境验证**，不能拿 DEMO 画面当实车运行证据。实车上线前请先确认当前 `pb_real_nav` 的 Nav2 启动包含 `NavigateThroughPoses` 动作服务器（例如 `ros2 action list | grep navigate_through_poses`），动作名不同可用 `--through-action <动作名>` 覆盖；并先用空场地、低速、有人看护验证取消与停车。动作服务器未就绪时看板会禁用发送并给出提示，不会退回发布 `/goal_pose`。
 
 看板显示内容（与 `local/pb_real_nav2.yaml` 默认话题一致）：
 
@@ -100,7 +124,7 @@ bash scripts/nav_dashboard.sh --geometry 1600x900 --fullscreen
 - **状态栏**：位姿 X/Y/YAW、线速度、角速度、距目标距离、路径长度/点数/更新次数、各图层数据新鲜度、`NavigateToPose` 动作状态（执行中/已到达/已中止等）。数据过期时对应数值显示 `—`，不会把旧数据显示成实时。
 - 左上角徽章：真实数据且位姿+地图都在线才显示 `LIVE 实时数据`；只连上位姿但还没地图时显示 `LIVE · 等待 /map`；否则 `等待实时数据`。无地图不猜位置。
 
-操作：滚轮或 `+`/`-` 缩放，左键拖动平移，`F` 重新适配地图，`C` 清实际轨迹，`Q`/`Esc` 退出。
+操作：滚轮或 `+`/`-` 缩放，左键拖动平移，`F` 重新适配地图，`C` 清实际轨迹，`Q`/`Esc` 退出。开启 `--allow-goals` 后，左键轻点（不拖动）才是加航点；拖动仍然只平移地图。
 
 **同一次运行的证据数据**：真实模式（非 `--demo`）自动以 10 Hz 把屏幕同一份快照写入 `local/dashboard_logs/nav_YYYYMMDD_HHMMSS.csv`，列包含墙钟时间、ROS 时间戳、X/Y/YAW、线/角速度、目标与路径长度、距目标距离、规划更新次数和动作状态。录实车展示时，同一次运行录制“车在场地中移动”的视频 + 本看板屏幕 + 该 CSV（和/或 rosbag），画面里的数值与 CSV 都来自同一时刻的 TF/地图/规划数据，而不是事后摆拍或 DEMO 数据。`--no-csv` 可关闭记录，`--csv-dir DIR` 可换导出目录。演示预览数据不写 CSV。
 
@@ -111,6 +135,9 @@ bash scripts/nav_dashboard.sh --geometry 1600x900 --fullscreen
 python3 tools/nav_live_dashboard.py --demo
 # 或经启动脚本（会先 source 导航环境）
 bash scripts/nav_dashboard.sh --demo
+
+# DEMO 手动航点写入预览（只模拟点选、发送、取消，不向 ROS 发任何指令）
+python3 tools/nav_live_dashboard.py --demo --allow-goals
 ```
 
 常见问题：
@@ -118,4 +145,5 @@ bash scripts/nav_dashboard.sh --demo
 - 报 `缺少图形/数组依赖` 或 `No module named tkinter`：`sudo apt install python3-tk python3-numpy`。请在小电脑的 Ubuntu 桌面终端运行；纯 SSH 无 `DISPLAY` 时 Tk 无法开窗。
 - 看板一直“等待实时数据”：确认 `pb_nav_start.sh` 或 `pb_real_nav.launch.py` 已启动、TF 在更新，并且看板与导航节点的 `ROS_DOMAIN_ID` 一致。看板不会替你启动导航；自动重定位仍由 `pb_nav_start.sh` 的 15 s 流程负责（`/tmp/auto_relocalize.log`、`/tmp/auto_relocalize_verify.png`）。
 - 话题名不同（例如改了 `pb_real_nav2.yaml` 或跑了别的 launch）：`--map-topic`、`--global-costmap-topic`、`--local-costmap-topic`、`--plan-topic`、`--action-status-topic`、`--fixed-frame`、`--base-frame` 可按实际配置覆盖。
-- 离线自测：`python3 tools/test_nav_dashboard.py`（不需要 ROS/显示器，覆盖坐标变换、代价叠色、TF 变换、状态与 CSV、DEMO 数据源）。真实 ROS 话题/TF 仍需按上面在实车或同配置的 ROS 环境确认。
+- `--allow-goals` 后“发送 N 个航点”一直灰色或提示动作服务器未就绪：先确认 `pb_real_nav` 已启动并暴露 `/navigate_through_poses`（或自定动作名）；还要求 `/map` 和新鲜 TF `map←base_footprint`，并在没有执行中的 `NavigateToPose` 单目标时才能发送。点击不加点则检查是否处于 DEMO/写入已开启、是否在地图范围内、相邻点是否过近或任务正在执行。
+- 离线自测：`python3 tools/test_nav_dashboard.py`（不需要 ROS/显示器，覆盖坐标变换、代价叠色、TF 变换、状态与 CSV、DEMO 数据源、手动航点模型与写入状态机）。真实 ROS 话题/TF 与 `NavigateThroughPoses` 动作仍需按上面在实车或同配置的 ROS 环境确认。
