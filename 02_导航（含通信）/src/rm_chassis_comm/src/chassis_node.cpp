@@ -82,7 +82,7 @@ public:
     enable_=create_service<std_srvs::srv::SetBool>("set_enabled",
       [this](std_srvs::srv::SetBool::Request::SharedPtr req,std_srvs::srv::SetBool::Response::SharedPtr res) {
         command_.reset();
-        if(!req->data) {enabled_=false;res->success=true;res->message="Disabled; STOP heartbeat";return;}
+        if(!req->data) {enabled_=false;enable_unacked_ticks_=0;force_stop_frames_=0;res->success=true;res->message="Disabled; STOP heartbeat";return;}
         if(!ready(Steady::now())) {
           enabled_=false;res->success=false;
           res->message="Requires fresh chassis READY/STOP ACK, configured gimbal/frame gates, and no ESTOP/manual/fault";return;
@@ -122,7 +122,7 @@ private:
     std::random_device random;
     session_=static_cast<uint32_t>(random());if(!session_)session_=1;
     sequence_=0;have_feedback_=false;enabled_=false;command_.reset();
-    sent_={};stop_ack_seen_=false;tx_expiry_.reset();latest_expiry_.reset();
+    sent_={};stop_ack_seen_=false;enable_unacked_ticks_=0;force_stop_frames_=0;tx_expiry_.reset();latest_expiry_.reset();
     last_uptime_.reset();mux_.reset();sp_parser_.reset();sp_pending_=false;
     gimbal_clock_.reset();gimbal_sample_.reset();gimbal_received_.reset();
     frame_ready_=false;frame_received_.reset();
@@ -220,15 +220,34 @@ private:
     if(expiry)expiry->reset();
     rm_command_t command{};command.route=static_cast<uint8_t>(route_);
     command.session=session_;command.sequence=sequence_++;command.uptime_ms=uptime(now);
-    if(enabled_&&ready(now)&&command_&&
+    bool sending_enable=false;
+    if(force_stop_frames_>0) {
+      --force_stop_frames_;
+      enable_unacked_ticks_=0;
+    } else if(enabled_&&ready(now)&&command_&&
       std::chrono::duration_cast<std::chrono::milliseconds>(now-command_->received).count()<command_ms_) {
       const auto age=std::chrono::duration_cast<std::chrono::milliseconds>(now-command_->received).count();
       const auto remaining=command_ms_-age;
       if(remaining>=20) {
-        command.flags=RM_FLAG_ENABLE;command.ttl_ms=static_cast<uint16_t>(remaining);
+        command.flags=RM_FLAG_ENABLE;command.ttl_ms=static_cast<uint16_t>(std::min<int64_t>(remaining,145));
         command.vx=static_cast<float>(command_->x);command.vy=static_cast<float>(command_->y);command.wz=static_cast<float>(command_->w);
         if(expiry)*expiry=command_->received+std::chrono::milliseconds(command_ms_);
+        sending_enable=true;
       }
+    }
+    if(sending_enable) {
+      if(have_feedback_&&(feedback_.status&RM_STATUS_ACTIVE)) {
+        enable_unacked_ticks_=0;
+      } else if(++enable_unacked_ticks_>=15) {
+        enable_unacked_ticks_=0;
+        force_stop_frames_=2;
+        ++stop_recovery_count_;
+        RCLCPP_WARN_THROTTLE(get_logger(),*get_clock(),1000,
+          "MCU not ACTIVE after ENABLE (status=0x%x); sending 2 STOP frames to unlock gateway/chassis",
+          feedback_.status);
+      }
+    } else {
+      enable_unacked_ticks_=0;
     }
     std::array<uint8_t,RM_FRAME_SIZE> out{};
     if(!rm_encode_command(&command,out.data()))throw std::runtime_error("Command encoding failed");
@@ -338,7 +357,7 @@ private:
       if(tx_offset_==0) {
         rm_command_t command{};
         if(!rm_decode_command(tx_.data(),tx_size_,&command))throw std::runtime_error("Pending command corrupted");
-        command.ttl_ms=static_cast<uint16_t>(remaining);
+        command.ttl_ms=static_cast<uint16_t>(std::min<int64_t>(remaining,145));
         if(!rm_encode_command(&command,tx_.data()))throw std::runtime_error("Pending TTL encoding failed");
       }
     }
@@ -378,6 +397,7 @@ private:
     add("require_frame_ready",require_frame_?"true":"false");
     add("session",std::to_string(session_));add("fault_mask",have_feedback_?std::to_string(feedback_.fault_mask):"unknown");
     add("feedback_status",have_feedback_?std::to_string(feedback_.status):"unknown");
+    add("stop_recovery_count",std::to_string(stop_recovery_count_));
     add("received_bytes",std::to_string(received_bytes_));
     add("decoded_feedback",std::to_string(decoded_feedback_));
     add("decoded_gimbal",std::to_string(decoded_gimbal_));
@@ -419,7 +439,7 @@ private:
     if(enabled_ && hard_fault) {
       RCLCPP_WARN(get_logger(),"Auto-disabled (hard fault): status=0x%x fault=%u have_fb=%d",
         feedback_.status,feedback_.fault_mask,have_feedback_?1:0);
-      enabled_=false;command_.reset();stop_ack_seen_=false;sent_={};
+      enabled_=false;command_.reset();stop_ack_seen_=false;enable_unacked_ticks_=0;force_stop_frames_=0;sent_={};
     }
     flush(time);
     if(time>=next_chassis_) {
@@ -466,6 +486,9 @@ private:
   rclcpp::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr stamped_subscription_;
   struct Sent {bool valid=false;uint16_t sequence=0;bool stop=false;Time at{};};
   std::array<Sent,128> sent_{};bool stop_ack_seen_=false;
+  uint32_t enable_unacked_ticks_{0};
+  uint32_t force_stop_frames_{0};
+  uint64_t stop_recovery_count_{0};
   rm_feedback_t feedback_{};
   std::optional<uint32_t> last_uptime_;
   std::optional<Time> feedback_time_;
