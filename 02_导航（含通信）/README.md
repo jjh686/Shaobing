@@ -42,10 +42,35 @@ bash scripts/nav_stop.sh
 
 - 启动脚本通过 `scripts/local_env.sh` 定位仓库和 `~/.cache/rm_sentry_nav` 运行缓存，不再写死家目录里的脚本路径。
 - 静态地图固定为 `local/maps/20261229_192928`，安装参数为 `local/live_mounting.yaml`，Nav2/地形参数读取 `local/pb_real_nav2.yaml`（MPPI `Omni`、`CostCritic.cost_weight: 18.0`、`min_obstacle_intensity: 0.12`、`decayTime: 3.0`、`clearDyObs: false`）。
-- 底盘通信默认 `max_linear_speed: 1.0`、`max_angular_speed: 2.8`、`sp_proxy_enabled: False`；`enabled` 初始为 `false`，需要显式调用根命名空间服务 `/set_enabled` 使能，并在结束时调用 `/set_enabled`（`data: false`）关闭使能。
+- 底盘通信默认 `max_linear_speed: 1.0`、`max_angular_speed: 2.8`、`sp_proxy_enabled: False`；`enabled` 初始为 `false`，需要显式调用节点服务 `/chassis_comm/set_enabled` 使能，并在结束时调用 `/chassis_comm/set_enabled`（`data: false`）关闭使能。
 - 2026-12-31 实车验证：仓库入口的自动重定位得到 `score=0.506 / inliers=73.3%`（`(0.513, 0.353, 243.0°)`），与地图墙体对齐；短距离 `NavigateToPose` 目标实测 `SUCCEEDED`，导航路径约 `0.59 m`，地图位移 `0.609 m`（里程计位移 `0.605 m`），终点误差 `0.013 m`，期间底盘 `feedback_status=75`、`fault_mask=0`、`stop_recovery_count=0`。注意 `goal_checker.xy_goal_tolerance=0.20 m`，控制器在剩余约 `0.17 m` 时即判定到达并撤掉指令，车体随后靠惯性滑行；终点精度受速度与地面摩擦影响，需要精确停位时应收紧该容差。
 - 自动重定位结果写入 `/tmp/auto_relocalize.log`，对齐叠加图写入 `/tmp/auto_relocalize_verify.png`。
 - 此入口会直接启动雷达、Nav2 和底盘通信节点，**不要与 `scripts/run_live_exploration.sh navigation ...` 同时运行**（都会占用 Mid-360 与云台/底盘串口）。
+
+### 手动选点让 Nav2 规划并执行（单目标）
+
+适用于上面的 `pb_real_nav` 静态地图导航。操作员手动在 RViz 地图上选目标位置和朝向；全局路径由 Nav2 规划器生成，控制器跟随，遇到新障碍时由行为树重规划。当前看板只读，不能在页面上点目标；请使用 RViz 的 **Nav2 Goal** 工具，或通过代码向 `navigate_to_pose` 动作发送目标。
+
+1. 在 `02_导航（含通信）` 目录启动 `bash scripts/pb_nav_start.sh`，等待自动重定位完成；确认 RViz 中地图、当前位姿和 TF 正常，场地无人无物、遥控急停可用。
+2. 确认底盘 READY/STOP 握手和云台状态正常后，单独执行使能；返回 `success: true` 才会接受新的速度指令：
+
+   ```bash
+   ros2 service call /chassis_comm/set_enabled std_srvs/srv/SetBool "{data: true}"
+   ```
+
+3. 在 RViz 工具栏选择 **Nav2 Goal**，在地图中点击目标位置，按住并拖动箭头设定目标朝向，松开后等待规划。绿色 `/plan` 出现后车辆会执行；独立看板可同时观察位姿、轨迹和代价地图。
+4. 到达目标后 Nav2 自动停止。正常结束或需要立即停住时先关闭底盘使能，再按需停止导航：
+
+   ```bash
+   ros2 service call /chassis_comm/set_enabled std_srvs/srv/SetBool "{data: false}"
+   bash scripts/nav_stop.sh
+   ```
+
+注意：
+
+- 仓库的 `local/pb_real_nav.rviz` 原来使用 `rviz_default_plugins/SetGoal` 发布 `/goal_pose`，但本启动的 Nav2 没有节点订阅该话题；该工具不能可靠触发导航。现已改为 `nav2_rviz_plugins/GoalTool`（发送 `navigate_to_pose` 动作），并加入 `Navigation 2` 面板。ROS 2 侧需安装 `ros2-<发行版>-nav2-rviz-plugins`（apt 包名通常为 `ros-humble-nav2-rviz-plugins` 或 `ros-jazzy-nav2-rviz-plugins`）；若工具栏看不到 `Nav2 Goal`，先确认该包已 source。
+- 单目标导航每次只接受一个目标；重新选点会替换当前目标。要依次经过多个手动航点，当前 `pb_real_nav` 没有启动旧的 `waypoint_editor`，可以先到达一个点再选下一个；要一次发送整条航点路线则需要接入多航点功能。
+- 本入口没有 `motion_gate`，依赖底盘通信的握手、看门狗和命令超时保护；软件禁能不是硬件急停，实验中必须保留独立急停手段。首次测试建议低速、空旷场地，并有人看护。
 
 ## 独立实时导航看板（`nav_dashboard`，只读）
 
