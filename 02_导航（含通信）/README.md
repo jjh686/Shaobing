@@ -19,3 +19,30 @@ bash scripts/run_live_exploration.sh mapping rviz:=true
 旧 `measured_mounting.yaml` 的水平安装、20 cm 高度已不适用，已撤销其确认状态。
 
 2026-12-20 为导航新增了云台 C 板的真实 yaw 编码器反馈（`05_云台` 中 `chassis_link`/`gimbal` 改动，`NAV_JOINT_CALIBRATED=1`），**本轮到实车实测导航前必须重新编译并烧录云台板固件**，输出仍为 `_flash/Gimbal_USB_CAN1.elf/.hex`。底盘 C 板未改动。固件归属：云台在 `05_云台/`，底盘在 `04_底盘电控（含通信）/chassis_driver/basic_framework/`。
+
+## PolarBear 实车静态地图导航（`pb_real_nav`，无 `motion_gate`）
+
+2026-12-31 在小电脑上实车验证的 `pb_real_nav` 配置已整理进仓库，家目录原文件保持不变：
+
+| 家目录文件 | 仓库位置 |
+| --- | --- |
+| `~/pb_nav_start.sh` | `scripts/pb_nav_start.sh` |
+| `~/pb_real_nav.launch.py` | `scripts/pb_real_nav.launch.py` |
+| `~/pb_real_nav2.yaml` | `local/pb_real_nav2.yaml` |
+| `~/pb_real_nav.rviz` | `local/pb_real_nav.rviz` |
+| `~/pb_relocalize.sh` | `scripts/pb_relocalize.sh` |
+| `~/auto_relocalize.py` | `scripts/auto_relocalize.py` |
+| `~/nav_stop.sh` | `scripts/nav_stop.sh` |
+
+```bash
+# 在 02_导航（含通信） 下执行；启动后 5 s 打开 RViz，15 s 后自动重定位
+bash scripts/pb_nav_start.sh
+bash scripts/nav_stop.sh
+```
+
+- 启动脚本通过 `scripts/local_env.sh` 定位仓库和 `~/.cache/rm_sentry_nav` 运行缓存，不再写死家目录里的脚本路径。
+- 静态地图固定为 `local/maps/20261229_192928`，安装参数为 `local/live_mounting.yaml`，Nav2/地形参数读取 `local/pb_real_nav2.yaml`（MPPI `Omni`、`CostCritic.cost_weight: 18.0`、`min_obstacle_intensity: 0.12`、`decayTime: 3.0`、`clearDyObs: false`）。
+- 底盘通信默认 `max_linear_speed: 1.0`、`max_angular_speed: 2.8`、`sp_proxy_enabled: False`；`enabled` 初始为 `false`，需要显式调用根命名空间服务 `/set_enabled` 使能，并在结束时调用 `/set_enabled`（`data: false`）关闭使能。
+- 2026-12-31 实车验证：仓库入口的自动重定位得到 `score=0.506 / inliers=73.3%`（`(0.513, 0.353, 243.0°)`），与地图墙体对齐；短距离 `NavigateToPose` 目标实测 `SUCCEEDED`，导航路径约 `0.59 m`，地图位移 `0.609 m`（里程计位移 `0.605 m`），终点误差 `0.013 m`，期间底盘 `feedback_status=75`、`fault_mask=0`、`stop_recovery_count=0`。注意 `goal_checker.xy_goal_tolerance=0.20 m`，控制器在剩余约 `0.17 m` 时即判定到达并撤掉指令，车体随后靠惯性滑行；终点精度受速度与地面摩擦影响，需要精确停位时应收紧该容差。
+- 自动重定位结果写入 `/tmp/auto_relocalize.log`，对齐叠加图写入 `/tmp/auto_relocalize_verify.png`。
+- 此入口会直接启动雷达、Nav2 和底盘通信节点，**不要与 `scripts/run_live_exploration.sh navigation ...` 同时运行**（都会占用 Mid-360 与云台/底盘串口）。
