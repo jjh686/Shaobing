@@ -1,0 +1,343 @@
+[0.000000] (-) TimerEvent: {}
+[0.000078] (-) JobUnselected: {'identifier': 'fake_vel_transform'}
+[0.000095] (-) JobUnselected: {'identifier': 'goal_approach_controller'}
+[0.000105] (-) JobUnselected: {'identifier': 'ign_sim_pointcloud_tool'}
+[0.000114] (-) JobUnselected: {'identifier': 'livox_ros_driver2'}
+[0.000123] (-) JobUnselected: {'identifier': 'loam_interface'}
+[0.000131] (-) JobUnselected: {'identifier': 'pb2025_nav_bringup'}
+[0.000139] (-) JobUnselected: {'identifier': 'pb2025_sentry_nav'}
+[0.000148] (-) JobUnselected: {'identifier': 'pb_nav2_plugins'}
+[0.000156] (-) JobUnselected: {'identifier': 'pb_omni_pid_pursuit_controller'}
+[0.000164] (-) JobUnselected: {'identifier': 'pb_teleop_twist_joy'}
+[0.000172] (-) JobUnselected: {'identifier': 'point_lio'}
+[0.000180] (-) JobUnselected: {'identifier': 'pointcloud_to_laserscan'}
+[0.000189] (-) JobUnselected: {'identifier': 'rm_chassis_comm'}
+[0.000197] (-) JobUnselected: {'identifier': 'rm_live_nav'}
+[0.000205] (-) JobUnselected: {'identifier': 'sensor_scan_generation'}
+[0.000213] (-) JobUnselected: {'identifier': 'terrain_analysis'}
+[0.000221] (-) JobUnselected: {'identifier': 'terrain_analysis_ext'}
+[0.000229] (-) JobUnselected: {'identifier': 'waypoint_editor'}
+[0.000240] (small_gicp_relocalization) JobQueued: {'identifier': 'small_gicp_relocalization', 'dependencies': OrderedDict()}
+[0.000490] (small_gicp_relocalization) JobStarted: {'identifier': 'small_gicp_relocalization'}
+[0.008489] (small_gicp_relocalization) JobProgress: {'identifier': 'small_gicp_relocalization', 'progress': 'cmake'}
+[0.009976] (small_gicp_relocalization) JobProgress: {'identifier': 'small_gicp_relocalization', 'progress': 'build'}
+[0.010671] (small_gicp_relocalization) Command: {'cmd': ['/usr/bin/cmake', '--build', '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization', '--', '-j8', '-l8'], 'cwd': '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization', 'env': OrderedDict([('LANGUAGE', 'zh_CN:zh'), ('USER', 'wangjiaming'), ('SSH_CLIENT', '10.140.82.54 5687 22'), ('XDG_SESSION_TYPE', 'tty'), ('SHLVL', '1'), ('LD_LIBRARY_PATH', '/opt/ros/humble/opt/rviz_ogre_vendor/lib:/opt/ros/humble/lib/x86_64-linux-gnu:/opt/ros/humble/lib'), ('MOTD_SHOWN', 'pam'), ('HOME', '/home/wangjiaming'), ('OLDPWD', '/home/wangjiaming'), ('ROS_PYTHON_VERSION', '3'), ('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/run/user/1000/bus'), ('ROS_DISTRO', 'humble'), ('LOGNAME', 'wangjiaming'), ('_', '/usr/bin/colcon'), ('ROS_VERSION', '2'), ('XDG_SESSION_CLASS', 'user'), ('XDG_SESSION_ID', '9'), ('ROS_LOCALHOST_ONLY', '0'), ('PATH', '/opt/ros/humble/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin'), ('XDG_RUNTIME_DIR', '/run/user/1000'), ('LANG', 'zh_CN.UTF-8'), ('AMENT_PREFIX_PATH', '/opt/ros/humble'), ('SHELL', '/bin/bash'), ('PWD', '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization'), ('SSH_CONNECTION', '10.140.82.54 5687 10.140.82.149 22'), ('PYTHONPATH', '/opt/ros/humble/lib/python3.10/site-packages:/opt/ros/humble/local/lib/python3.10/dist-packages'), ('COLCON', '1'), ('CMAKE_PREFIX_PATH', '/opt/ros/humble')]), 'shell': False}
+[0.097999] (small_gicp_relocalization) StdoutLine: {'line': b'[ 42%] Built target small_gicp\n'}
+[0.099836] (-) TimerEvent: {}
+[0.103942] (small_gicp_relocalization) StdoutLine: {'line': b'[ 71%] Built target small_gicp_relocalization_node\n'}
+[0.116045] (small_gicp_relocalization) StdoutLine: {'line': b'Consolidate compiler generated dependencies of target small_gicp_relocalization\n'}
+[0.161925] (small_gicp_relocalization) StdoutLine: {'line': b'[ 85%] Building CXX object CMakeFiles/small_gicp_relocalization.dir/src/small_gicp_relocalization.cpp.o\n'}
+[0.199985] (-) TimerEvent: {}
+[0.300803] (-) TimerEvent: {}
+[0.401011] (-) TimerEvent: {}
+[0.501227] (-) TimerEvent: {}
+[0.601802] (-) TimerEvent: {}
+[0.702025] (-) TimerEvent: {}
+[0.802269] (-) TimerEvent: {}
+[0.902486] (-) TimerEvent: {}
+[1.002709] (-) TimerEvent: {}
+[1.102948] (-) TimerEvent: {}
+[1.203176] (-) TimerEvent: {}
+[1.303472] (-) TimerEvent: {}
+[1.403664] (-) TimerEvent: {}
+[1.503877] (-) TimerEvent: {}
+[1.604093] (-) TimerEvent: {}
+[1.704335] (-) TimerEvent: {}
+[1.804762] (-) TimerEvent: {}
+[1.905196] (-) TimerEvent: {}
+[2.005426] (-) TimerEvent: {}
+[2.106476] (-) TimerEvent: {}
+[2.208335] (-) TimerEvent: {}
+[2.310541] (-) TimerEvent: {}
+[2.413852] (-) TimerEvent: {}
+[2.514803] (-) TimerEvent: {}
+[2.618253] (-) TimerEvent: {}
+[2.720177] (-) TimerEvent: {}
+[2.821138] (-) TimerEvent: {}
+[2.921328] (-) TimerEvent: {}
+[3.021497] (-) TimerEvent: {}
+[3.121918] (-) TimerEvent: {}
+[3.222374] (-) TimerEvent: {}
+[3.323045] (-) TimerEvent: {}
+[3.423597] (-) TimerEvent: {}
+[3.525316] (-) TimerEvent: {}
+[3.625909] (-) TimerEvent: {}
+[3.726318] (-) TimerEvent: {}
+[3.827458] (-) TimerEvent: {}
+[3.927910] (-) TimerEvent: {}
+[4.028311] (-) TimerEvent: {}
+[4.128957] (-) TimerEvent: {}
+[4.229354] (-) TimerEvent: {}
+[4.329914] (-) TimerEvent: {}
+[4.430421] (-) TimerEvent: {}
+[4.530890] (-) TimerEvent: {}
+[4.631316] (-) TimerEvent: {}
+[4.731489] (-) TimerEvent: {}
+[4.831661] (-) TimerEvent: {}
+[4.931861] (-) TimerEvent: {}
+[5.033284] (-) TimerEvent: {}
+[5.135808] (-) TimerEvent: {}
+[5.236016] (-) TimerEvent: {}
+[5.337534] (-) TimerEvent: {}
+[5.438110] (-) TimerEvent: {}
+[5.538706] (-) TimerEvent: {}
+[5.638906] (-) TimerEvent: {}
+[5.739106] (-) TimerEvent: {}
+[5.840000] (-) TimerEvent: {}
+[5.940361] (-) TimerEvent: {}
+[6.042619] (-) TimerEvent: {}
+[6.144690] (-) TimerEvent: {}
+[6.244894] (-) TimerEvent: {}
+[6.345952] (-) TimerEvent: {}
+[6.446641] (-) TimerEvent: {}
+[6.548880] (-) TimerEvent: {}
+[6.651094] (-) TimerEvent: {}
+[6.751465] (-) TimerEvent: {}
+[6.851640] (-) TimerEvent: {}
+[6.951924] (-) TimerEvent: {}
+[7.052943] (-) TimerEvent: {}
+[7.153149] (-) TimerEvent: {}
+[7.255024] (-) TimerEvent: {}
+[7.357022] (-) TimerEvent: {}
+[7.458169] (-) TimerEvent: {}
+[7.560166] (-) TimerEvent: {}
+[7.660529] (-) TimerEvent: {}
+[7.762310] (-) TimerEvent: {}
+[7.862483] (-) TimerEvent: {}
+[7.963487] (-) TimerEvent: {}
+[8.064446] (-) TimerEvent: {}
+[8.165037] (-) TimerEvent: {}
+[8.265904] (-) TimerEvent: {}
+[8.366286] (-) TimerEvent: {}
+[8.466455] (-) TimerEvent: {}
+[8.566624] (-) TimerEvent: {}
+[8.666821] (-) TimerEvent: {}
+[8.767132] (-) TimerEvent: {}
+[8.867301] (-) TimerEvent: {}
+[8.967467] (-) TimerEvent: {}
+[9.067634] (-) TimerEvent: {}
+[9.167953] (-) TimerEvent: {}
+[9.268152] (-) TimerEvent: {}
+[9.368385] (-) TimerEvent: {}
+[9.468562] (-) TimerEvent: {}
+[9.568885] (-) TimerEvent: {}
+[9.669082] (-) TimerEvent: {}
+[9.769351] (-) TimerEvent: {}
+[9.869522] (-) TimerEvent: {}
+[9.969688] (-) TimerEvent: {}
+[10.069894] (-) TimerEvent: {}
+[10.170096] (-) TimerEvent: {}
+[10.270427] (-) TimerEvent: {}
+[10.370933] (-) TimerEvent: {}
+[10.471598] (-) TimerEvent: {}
+[10.572255] (-) TimerEvent: {}
+[10.672899] (-) TimerEvent: {}
+[10.773503] (-) TimerEvent: {}
+[10.874085] (-) TimerEvent: {}
+[10.974660] (-) TimerEvent: {}
+[11.075275] (-) TimerEvent: {}
+[11.175838] (-) TimerEvent: {}
+[11.276323] (-) TimerEvent: {}
+[11.376873] (-) TimerEvent: {}
+[11.477414] (-) TimerEvent: {}
+[11.577933] (-) TimerEvent: {}
+[11.678419] (-) TimerEvent: {}
+[11.778898] (-) TimerEvent: {}
+[11.879102] (-) TimerEvent: {}
+[11.979405] (-) TimerEvent: {}
+[12.079597] (-) TimerEvent: {}
+[12.179796] (-) TimerEvent: {}
+[12.280092] (-) TimerEvent: {}
+[12.380555] (-) TimerEvent: {}
+[12.481007] (-) TimerEvent: {}
+[12.581430] (-) TimerEvent: {}
+[12.681850] (-) TimerEvent: {}
+[12.782043] (-) TimerEvent: {}
+[12.882445] (-) TimerEvent: {}
+[12.982840] (-) TimerEvent: {}
+[13.083250] (-) TimerEvent: {}
+[13.183618] (-) TimerEvent: {}
+[13.283986] (-) TimerEvent: {}
+[13.384351] (-) TimerEvent: {}
+[13.484698] (-) TimerEvent: {}
+[13.585048] (-) TimerEvent: {}
+[13.685377] (-) TimerEvent: {}
+[13.785664] (-) TimerEvent: {}
+[13.885980] (-) TimerEvent: {}
+[13.986294] (-) TimerEvent: {}
+[14.086599] (-) TimerEvent: {}
+[14.186790] (-) TimerEvent: {}
+[14.287082] (-) TimerEvent: {}
+[14.387284] (-) TimerEvent: {}
+[14.487464] (-) TimerEvent: {}
+[14.587630] (-) TimerEvent: {}
+[14.687815] (-) TimerEvent: {}
+[14.787976] (-) TimerEvent: {}
+[14.888554] (-) TimerEvent: {}
+[14.989108] (-) TimerEvent: {}
+[15.089816] (-) TimerEvent: {}
+[15.190702] (-) TimerEvent: {}
+[15.291067] (-) TimerEvent: {}
+[15.391959] (-) TimerEvent: {}
+[15.492450] (-) TimerEvent: {}
+[15.593247] (-) TimerEvent: {}
+[15.694114] (-) TimerEvent: {}
+[15.794454] (-) TimerEvent: {}
+[15.895278] (-) TimerEvent: {}
+[15.995941] (-) TimerEvent: {}
+[16.096730] (-) TimerEvent: {}
+[16.197550] (-) TimerEvent: {}
+[16.298010] (-) TimerEvent: {}
+[16.398844] (-) TimerEvent: {}
+[16.499147] (-) TimerEvent: {}
+[16.599971] (-) TimerEvent: {}
+[16.700694] (-) TimerEvent: {}
+[16.800869] (-) TimerEvent: {}
+[16.901578] (-) TimerEvent: {}
+[17.001908] (-) TimerEvent: {}
+[17.102666] (-) TimerEvent: {}
+[17.203395] (-) TimerEvent: {}
+[17.304011] (-) TimerEvent: {}
+[17.404752] (-) TimerEvent: {}
+[17.505155] (-) TimerEvent: {}
+[17.605520] (-) TimerEvent: {}
+[17.706041] (-) TimerEvent: {}
+[17.806351] (-) TimerEvent: {}
+[17.907048] (-) TimerEvent: {}
+[18.007479] (-) TimerEvent: {}
+[18.107965] (-) TimerEvent: {}
+[18.208657] (-) TimerEvent: {}
+[18.309105] (-) TimerEvent: {}
+[18.409570] (-) TimerEvent: {}
+[18.510060] (-) TimerEvent: {}
+[18.610584] (-) TimerEvent: {}
+[18.710879] (-) TimerEvent: {}
+[18.811152] (-) TimerEvent: {}
+[18.911512] (-) TimerEvent: {}
+[19.011914] (-) TimerEvent: {}
+[19.112331] (-) TimerEvent: {}
+[19.212665] (-) TimerEvent: {}
+[19.313310] (-) TimerEvent: {}
+[19.413668] (-) TimerEvent: {}
+[19.514225] (-) TimerEvent: {}
+[19.614679] (-) TimerEvent: {}
+[19.715035] (-) TimerEvent: {}
+[19.815416] (-) TimerEvent: {}
+[19.916018] (-) TimerEvent: {}
+[20.016578] (-) TimerEvent: {}
+[20.116984] (-) TimerEvent: {}
+[20.217424] (-) TimerEvent: {}
+[20.317844] (-) TimerEvent: {}
+[20.418237] (-) TimerEvent: {}
+[20.518556] (-) TimerEvent: {}
+[20.618934] (-) TimerEvent: {}
+[20.719310] (-) TimerEvent: {}
+[20.819609] (-) TimerEvent: {}
+[20.919791] (-) TimerEvent: {}
+[21.020126] (-) TimerEvent: {}
+[21.120415] (-) TimerEvent: {}
+[21.220721] (-) TimerEvent: {}
+[21.321020] (-) TimerEvent: {}
+[21.421316] (-) TimerEvent: {}
+[21.521474] (-) TimerEvent: {}
+[21.621819] (-) TimerEvent: {}
+[21.722144] (-) TimerEvent: {}
+[21.771908] (small_gicp_relocalization) StdoutLine: {'line': b'[100%] Linking CXX shared library libsmall_gicp_relocalization.so\n'}
+[21.822406] (-) TimerEvent: {}
+[21.922690] (-) TimerEvent: {}
+[22.023188] (-) TimerEvent: {}
+[22.123654] (-) TimerEvent: {}
+[22.176408] (small_gicp_relocalization) StdoutLine: {'line': b'[100%] Built target small_gicp_relocalization\n'}
+[22.183018] (small_gicp_relocalization) CommandEnded: {'returncode': 0}
+[22.183636] (small_gicp_relocalization) JobProgress: {'identifier': 'small_gicp_relocalization', 'progress': 'install'}
+[22.189310] (small_gicp_relocalization) Command: {'cmd': ['/usr/bin/cmake', '--install', '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization'], 'cwd': '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization', 'env': OrderedDict([('LANGUAGE', 'zh_CN:zh'), ('USER', 'wangjiaming'), ('SSH_CLIENT', '10.140.82.54 5687 22'), ('XDG_SESSION_TYPE', 'tty'), ('SHLVL', '1'), ('LD_LIBRARY_PATH', '/opt/ros/humble/opt/rviz_ogre_vendor/lib:/opt/ros/humble/lib/x86_64-linux-gnu:/opt/ros/humble/lib'), ('MOTD_SHOWN', 'pam'), ('HOME', '/home/wangjiaming'), ('OLDPWD', '/home/wangjiaming'), ('ROS_PYTHON_VERSION', '3'), ('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/run/user/1000/bus'), ('ROS_DISTRO', 'humble'), ('LOGNAME', 'wangjiaming'), ('_', '/usr/bin/colcon'), ('ROS_VERSION', '2'), ('XDG_SESSION_CLASS', 'user'), ('XDG_SESSION_ID', '9'), ('ROS_LOCALHOST_ONLY', '0'), ('PATH', '/opt/ros/humble/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin'), ('XDG_RUNTIME_DIR', '/run/user/1000'), ('LANG', 'zh_CN.UTF-8'), ('AMENT_PREFIX_PATH', '/opt/ros/humble'), ('SHELL', '/bin/bash'), ('PWD', '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization'), ('SSH_CONNECTION', '10.140.82.54 5687 10.140.82.149 22'), ('PYTHONPATH', '/opt/ros/humble/lib/python3.10/site-packages:/opt/ros/humble/local/lib/python3.10/dist-packages'), ('COLCON', '1'), ('CMAKE_PREFIX_PATH', '/opt/ros/humble')]), 'shell': False}
+[22.194294] (small_gicp_relocalization) StdoutLine: {'line': b'-- Install configuration: "Release"\n'}
+[22.195074] (small_gicp_relocalization) StdoutLine: {'line': b'-- Execute custom install script\n'}
+[22.196344] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/flat_container.hpp\n'}
+[22.196449] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/gaussian_voxelmap.hpp\n'}
+[22.196578] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/incremental_voxelmap.hpp\n'}
+[22.196710] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/kdtree.hpp\n'}
+[22.196865] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/kdtree_omp.hpp\n'}
+[22.196956] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/kdtree_tbb.hpp\n'}
+[22.197044] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/knn_result.hpp\n'}
+[22.197153] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/projection.hpp\n'}
+[22.197270] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/projective_search.hpp\n'}
+[22.197385] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/sequential_voxelmap_accessor.hpp\n'}
+[22.197507] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/traits.hpp\n'}
+[22.197726] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/benchmark/benchmark.hpp\n'}
+[22.197893] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/benchmark/benchmark_odom.hpp\n'}
+[22.198063] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/benchmark/read_points.hpp\n'}
+[22.198434] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/colored_icp_factor.hpp\n'}
+[22.198630] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/general_factor.hpp\n'}
+[22.198749] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/gicp_factor.hpp\n'}
+[22.198906] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/icp_factor.hpp\n'}
+[22.198994] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/plane_icp_factor.hpp\n'}
+[22.199082] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/robust_kernel.hpp\n'}
+[22.199193] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_point.hpp\n'}
+[22.199289] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_point_traits.hpp\n'}
+[22.199377] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_proxy.hpp\n'}
+[22.199533] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_registration.hpp\n'}
+[22.199620] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_registration_impl.hpp\n'}
+[22.199733] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/points/eigen.hpp\n'}
+[22.199822] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/points/point_cloud.hpp\n'}
+[22.199908] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/points/traits.hpp\n'}
+[22.200019] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/optimizer.hpp\n'}
+[22.200105] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/reduction.hpp\n'}
+[22.200191] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/reduction_omp.hpp\n'}
+[22.200284] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/reduction_tbb.hpp\n'}
+[22.200380] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/registration.hpp\n'}
+[22.200472] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/registration_helper.hpp\n'}
+[22.200644] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/registration_result.hpp\n'}
+[22.200869] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/rejector.hpp\n'}
+[22.200958] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/termination_criteria.hpp\n'}
+[22.201072] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ros/ros1.hpp\n'}
+[22.201161] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ros/ros2.hpp\n'}
+[22.201252] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ros/ros_impl.hpp\n'}
+[22.201369] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/color_gradient.hpp\n'}
+[22.201455] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/color_gradient_omp.hpp\n'}
+[22.201542] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/color_gradient_tbb.hpp\n'}
+[22.201629] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/downsampling.hpp\n'}
+[22.201715] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/downsampling_omp.hpp\n'}
+[22.201808] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/downsampling_tbb.hpp\n'}
+[22.201895] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/fast_floor.hpp\n'}
+[22.201981] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/lie.hpp\n'}
+[22.202068] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/normal_estimation.hpp\n'}
+[22.202155] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/normal_estimation_omp.hpp\n'}
+[22.202242] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/normal_estimation_tbb.hpp\n'}
+[22.202341] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/sort_omp.hpp\n'}
+[22.202428] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/sort_tbb.hpp\n'}
+[22.202514] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/vector3i_hash.hpp\n'}
+[22.202947] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/cmake/small_gicp/small_gicp-config.cmake\n'}
+[22.203012] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/cmake/small_gicp/small_gicp-config-version.cmake\n'}
+[22.203385] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/small_gicp_relocalization/small_gicp_relocalization_node\n'}
+[22.203812] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp_relocalization/small_gicp_relocalization/small_gicp_relocalization.hpp\n'}
+[22.204025] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/library_path.sh\n'}
+[22.204147] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/library_path.dsv\n'}
+[22.204442] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/libsmall_gicp_relocalization.so\n'}
+[22.205029] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/launch/small_gicp_relocalization_launch.py\n'}
+[22.205183] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/ament_index/resource_index/package_run_dependencies/small_gicp_relocalization\n'}
+[22.205335] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/ament_index/resource_index/parent_prefix_path/small_gicp_relocalization\n'}
+[22.205453] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/ament_prefix_path.sh\n'}
+[22.205569] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/ament_prefix_path.dsv\n'}
+[22.205681] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/path.sh\n'}
+[22.205798] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/path.dsv\n'}
+[22.205917] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/local_setup.bash\n'}
+[22.206026] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/local_setup.sh\n'}
+[22.206134] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/local_setup.zsh\n'}
+[22.206244] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/local_setup.dsv\n'}
+[22.206315] (small_gicp_relocalization) StdoutLine: {'line': b'-- Symlinking: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/package.dsv\n'}
+[22.211809] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/ament_index/resource_index/packages/small_gicp_relocalization\n'}
+[22.211986] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/ament_index/resource_index/rclcpp_components/small_gicp_relocalization\n'}
+[22.212126] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/ament_cmake_export_dependencies-extras.cmake\n'}
+[22.212243] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/ament_cmake_export_include_directories-extras.cmake\n'}
+[22.212361] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/ament_cmake_export_libraries-extras.cmake\n'}
+[22.212480] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/small_gicp_relocalizationConfig.cmake\n'}
+[22.212569] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/small_gicp_relocalizationConfig-version.cmake\n'}
+[22.212688] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/package.xml\n'}
+[22.213074] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/libsmall_gicp.so\n'}
+[22.213881] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/cmake/small_gicp/small_gicp-targets.cmake\n'}
+[22.213920] (small_gicp_relocalization) StdoutLine: {'line': b'-- Up-to-date: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/cmake/small_gicp/small_gicp-targets-release.cmake\n'}
+[22.214856] (small_gicp_relocalization) CommandEnded: {'returncode': 0}
+[22.223707] (-) TimerEvent: {}
+[22.230559] (small_gicp_relocalization) JobEnded: {'identifier': 'small_gicp_relocalization', 'rc': 0}
+[22.230836] (-) EventReactorShutdown: {}

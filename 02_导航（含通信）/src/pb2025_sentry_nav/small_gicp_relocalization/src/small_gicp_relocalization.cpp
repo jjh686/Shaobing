@@ -20,6 +20,11 @@
 #include "small_gicp/util/downsampling_omp.hpp"
 #include "tf2_eigen/tf2_eigen.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
 namespace small_gicp_relocalization
 {
 
@@ -33,6 +38,12 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
   this->declare_parameter("global_leaf_size", 0.25);
   this->declare_parameter("registered_leaf_size", 0.25);
   this->declare_parameter("max_dist_sq", 1.0);
+  this->declare_parameter("max_registration_iterations", 30);
+  this->declare_parameter("min_correspondence_ratio", 0.50);
+  this->declare_parameter("min_near_inlier_ratio", 0.35);
+  this->declare_parameter("max_median_error", 0.195);
+  this->declare_parameter("max_step_translation", 0.40);
+  this->declare_parameter("max_step_rotation_deg", 5.0);
   this->declare_parameter("map_frame", "map");
   this->declare_parameter("odom_frame", "odom");
   this->declare_parameter("base_frame", "");
@@ -47,6 +58,12 @@ SmallGicpRelocalizationNode::SmallGicpRelocalizationNode(const rclcpp::NodeOptio
   this->get_parameter("global_leaf_size", global_leaf_size_);
   this->get_parameter("registered_leaf_size", registered_leaf_size_);
   this->get_parameter("max_dist_sq", max_dist_sq_);
+  this->get_parameter("max_registration_iterations", max_registration_iterations_);
+  this->get_parameter("min_correspondence_ratio", min_correspondence_ratio_);
+  this->get_parameter("min_near_inlier_ratio", min_near_inlier_ratio_);
+  this->get_parameter("max_median_error", max_median_error_);
+  this->get_parameter("max_step_translation", max_step_translation_);
+  this->get_parameter("max_step_rotation_deg", max_step_rotation_deg_);
   this->get_parameter("map_frame", map_frame_);
   this->get_parameter("odom_frame", odom_frame_);
   this->get_parameter("base_frame", base_frame_);
@@ -151,6 +168,13 @@ void SmallGicpRelocalizationNode::performRegistration()
     RCLCPP_WARN(this->get_logger(), "No accumulated points to process.");
     return;
   }
+  if (!has_valid_pose_) {
+    accumulated_cloud_->clear();
+    RCLCPP_INFO_THROTTLE(
+      this->get_logger(), *this->get_clock(), 2000,
+      "Waiting for a valid initial pose before running GICP.");
+    return;
+  }
 
   source_ = small_gicp::voxelgrid_sampling_omp<
     pcl::PointCloud<pcl::PointXYZ>, pcl::PointCloud<pcl::PointCovariance>>(
@@ -167,14 +191,62 @@ void SmallGicpRelocalizationNode::performRegistration()
 
   register_->reduction.num_threads = num_threads_;
   register_->rejector.max_dist_sq = max_dist_sq_;
-  register_->optimizer.max_iterations = 10;
+  register_->optimizer.max_iterations = max_registration_iterations_;
 
   auto result = register_->align(*target_, *source_, *target_tree_, previous_result_t_);
 
-  if (result.converged) {
+  // GICP's `converged` flag only means that the optimizer stopped moving.  A
+  // wrong local minimum also converges.  Check the actual scan-to-map overlap
+  // and residual, and reject a bad update instead of poisoning the TF forever.
+  std::vector<double> residuals;
+  residuals.reserve(source_->size());
+  size_t near_inliers = 0;
+  for (size_t i = 0; i < source_->size(); ++i) {
+    const Eigen::Vector4d query = result.T_target_source * small_gicp::traits::point(*source_, i);
+    size_t neighbor = 0;
+    double sq_dist = std::numeric_limits<double>::infinity();
+    if (small_gicp::traits::nearest_neighbor_search(*target_tree_, query, &neighbor, &sq_dist)) {
+      const double d = std::sqrt(std::max(0.0, sq_dist));
+      residuals.push_back(d);
+      if (d <= 0.15) {
+        ++near_inliers;
+      }
+    }
+  }
+  const double source_size = static_cast<double>(std::max<size_t>(1, source_->size()));
+  const double correspondence_ratio = static_cast<double>(result.num_inliers) / source_size;
+  const double near_ratio = static_cast<double>(near_inliers) / source_size;
+  double median_error = std::numeric_limits<double>::infinity();
+  if (!residuals.empty()) {
+    const size_t mid = residuals.size() / 2;
+    std::nth_element(residuals.begin(), residuals.begin() + mid, residuals.end());
+    median_error = residuals[mid];
+  }
+  const Eigen::Isometry3d delta = previous_result_t_.inverse() * result.T_target_source;
+  const double step_translation = delta.translation().norm();
+  const double step_rotation =
+    Eigen::AngleAxisd(delta.rotation()).angle() * 180.0 / M_PI;
+  const bool accepted =
+    result.converged &&
+    correspondence_ratio >= min_correspondence_ratio_ &&
+    near_ratio >= min_near_inlier_ratio_ &&
+    median_error <= max_median_error_ &&
+    step_translation <= max_step_translation_ &&
+    step_rotation <= max_step_rotation_deg_;
+  RCLCPP_INFO(
+    this->get_logger(),
+    "GICP %s: converged=%d iter=%zu corr=%.1f%% near15=%.1f%% median=%.3fm "
+    "step_t=%.3fm step_r=%.2fdeg error=%.3f",
+    accepted ? "ACCEPTED" : "REJECTED", result.converged, result.iterations,
+    correspondence_ratio * 100.0, near_ratio * 100.0, median_error,
+    step_translation, step_rotation, result.error);
+  if (accepted) {
     result_t_ = previous_result_t_ = result.T_target_source;
+    has_valid_pose_ = true;
   } else {
-    RCLCPP_WARN(this->get_logger(), "GICP did not converge.");
+    RCLCPP_WARN_THROTTLE(
+      this->get_logger(), *this->get_clock(), 2000,
+      "GICP update rejected; keeping the last accepted map->odom transform.");
   }
 
   accumulated_cloud_->clear();
@@ -182,7 +254,7 @@ void SmallGicpRelocalizationNode::performRegistration()
 
 void SmallGicpRelocalizationNode::publishTransform()
 {
-  if (result_t_.matrix().isZero()) {
+  if (!has_valid_pose_) {
     return;
   }
 
@@ -228,6 +300,7 @@ void SmallGicpRelocalizationNode::initialPoseCallback(
     Eigen::Isometry3d map_to_odom = map_to_robot_base * robot_base_to_odom;
 
     previous_result_t_ = result_t_ = map_to_odom;
+    has_valid_pose_ = true;
   } catch (tf2::TransformException & ex) {
     RCLCPP_WARN(
       this->get_logger(), "Could not transform initial pose from %s to %s: %s",

@@ -1,0 +1,4 @@
+Invoking command in '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization': CMAKE_PREFIX_PATH=/opt/ros/humble /usr/bin/cmake --build /home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization -- -j8 -l8
+Invoked command in '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization' returned '0': CMAKE_PREFIX_PATH=/opt/ros/humble /usr/bin/cmake --build /home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization -- -j8 -l8
+Invoking command in '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization': CMAKE_PREFIX_PATH=/opt/ros/humble /usr/bin/cmake --install /home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization
+Invoked command in '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization' returned '0': CMAKE_PREFIX_PATH=/opt/ros/humble /usr/bin/cmake --install /home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization

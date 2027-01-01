@@ -169,6 +169,32 @@ def solve_global_pose(img, meta, pts_ds):
             out[j] = scores
         return out
 
+    def robust_metrics(x, y, yaw):
+        """Score a pose on wall fit, distance, and map-space consistency.
+
+        The old soft Gaussian score could return a confident-looking pose even
+        when many scan points fell into mapped free space.  That is especially
+        dangerous once temporary obstacles exist.  Keep the inlier/mean terms,
+        and add explicit occupied/unknown-space terms for ranking and gating.
+        """
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        wx = x + pts_ds[:, 0] * cy - pts_ds[:, 1] * sy
+        wy = y + pts_ds[:, 0] * sy + pts_ds[:, 1] * cy
+        cc = np.rint((wx - ox) / res).astype(np.int32)
+        rr = np.rint((h - 1) - (wy - oy) / res).astype(np.int32)
+        valid = (cc >= 0) & (cc < w) & (rr >= 0) & (rr < h)
+        if valid.mean() < 0.95:
+            return (-9.0, 0.0, 1.5, 0.0, 1.0)
+        c, r = cc[valid], rr[valid]
+        d = dist_m[r, c]
+        value = img[r, c]
+        inlier = float((d <= 0.15).mean())
+        mean_error = float(np.minimum(d, 1.0).mean())
+        occupied = float((value < 50).mean())
+        unknown = float(((value > 100) & (value < 240)).mean())
+        quality = inlier - 0.25 * mean_error + 0.25 * occupied - 0.10 * unknown
+        return quality, inlier, mean_error, occupied, unknown
+
     # Stage 1: Coarse search over 36 yaw angles
     yaws_c = np.deg2rad(np.arange(0, 360, 3, dtype=np.float64))
     sc_mat = eval_points(cand_x, cand_y, yaws_c, score_coarse)
@@ -192,7 +218,7 @@ def solve_global_pose(img, meta, pts_ds):
                 break
 
     # Stage 2: Fine search around each top hypothesis
-    stage2 = []
+    proposals = []
     offsets = np.arange(-0.25, 0.251, 0.05)
     gx, gy = np.meshgrid(offsets, offsets)
     gx, gy = gx.ravel(), gy.ravel()
@@ -206,26 +232,71 @@ def solve_global_pose(img, meta, pts_ds):
         bj = best_flat // len(xs)
         bi = best_flat % len(xs)
         val = float(sf[bj, bi])
-        stage2.append((val, float(xs[bi]), float(ys[bi]), float(yaws[bj])))
+        sx0, sy0, syaw0 = float(xs[bi]), float(ys[bi]), float(yaws[bj])
+        proposals.append((val, sx0, sy0, syaw0))
+
+    # The Gaussian score is only a proposal generator.  Refine the strongest
+    # distinct proposals with the stricter occupancy-aware metric and rank by
+    # that metric before publishing anything.
+    proposals.sort(key=lambda t: t[0], reverse=True)
+    stage2 = []
+    for val, sx0, sy0, syaw0 in proposals:
+        if len(stage2) >= 8:
+            break
+        robust_best = (-9.0, 0.0, 1.5, 0.0, 1.0, sx0, sy0, syaw0)
+        for ddx in np.arange(-0.15, 0.1501, 0.05):
+            for ddy in np.arange(-0.15, 0.1501, 0.05):
+                for ddyaw in np.deg2rad(np.arange(-1.5, 1.501, 0.25)):
+                    rm = robust_metrics(sx0 + ddx, sy0 + ddy, syaw0 + ddyaw)
+                    if rm[0] > robust_best[0]:
+                        robust_best = rm + (sx0 + ddx, sy0 + ddy, syaw0 + ddyaw)
+        quality, tinl, tmean, tocc, tunk, cx, cy, cyaw = robust_best
+        stage2.append((quality, tinl, tmean, tocc, tunk, cx, cy, cyaw, val))
     stage2.sort(key=lambda t: t[0], reverse=True)
-    for k, (val, cx, cy, cyaw) in enumerate(stage2[:3]):
-        c_y, s_y = math.cos(cyaw), math.sin(cyaw)
-        twx = cx + pts_ds[:, 0] * c_y - pts_ds[:, 1] * s_y
-        twy = cy + pts_ds[:, 0] * s_y + pts_ds[:, 1] * c_y
-        tcc = np.clip(np.rint((twx - ox) / res).astype(np.int32), 0, w - 1)
-        trr = np.clip(np.rint((h - 1) - (twy - oy) / res).astype(np.int32), 0, h - 1)
-        tinl = float((dist_m[trr, tcc] <= 0.15).mean())
-        print(f'TOP{k+1}: x={cx:.2f} y={cy:.2f} yaw_deg={math.degrees(cyaw):.1f} score={val:.3f} inliers={tinl*100:.1f}%')
+    for k, (quality, tinl, tmean, tocc, tunk, cx, cy, cyaw, val) in enumerate(stage2[:3]):
+        print(
+            f'TOP{k+1}: x={cx:.2f} y={cy:.2f} yaw_deg={math.degrees(cyaw):.1f} '
+            f'quality={quality:.3f} soft={val:.3f} inliers={tinl*100:.1f}% '
+            f'mean={tmean:.3f} occ={tocc*100:.1f}% unknown={tunk*100:.1f}%')
     best = stage2[0]
 
-    bscore, bx, by, byaw = best
+    bscore, inliers, mean_error, occupied, unknown, bx, by, byaw, soft_score = best
     cy, sy = math.cos(byaw), math.sin(byaw)
     wx = bx + pts_ds[:, 0] * cy - pts_ds[:, 1] * sy
     wy = by + pts_ds[:, 0] * sy + pts_ds[:, 1] * cy
-    cc = np.clip(np.rint((wx - ox) / res).astype(np.int32), 0, w - 1)
-    rr = np.clip(np.rint((h - 1) - (wy - oy) / res).astype(np.int32), 0, h - 1)
-    inliers = float((dist_m[rr, cc] <= 0.15).mean())
-    return bx, by, byaw, bscore, inliers, wx, wy
+
+    # Refuse to seed GICP with a weak or ambiguous hypothesis.  In that case
+    # the overlay is still written for diagnosis, but no /initialpose is sent.
+    # Compare against the best hypothesis that is a *different* pose (ignore
+    # the several nearby proposals around the same optimum).
+    runner_up = -9.0
+    for candidate in stage2[1:]:
+        _, _, _, _, _, cx, cy, cyaw, _ = candidate
+        dyaw = abs(math.atan2(math.sin(cyaw - byaw), math.cos(cyaw - byaw)))
+        if math.hypot(cx - bx, cy - by) >= 0.50 or dyaw >= math.radians(15.0):
+            runner_up = candidate[0]
+            break
+    quality_margin = bscore - runner_up
+    minimum_quality = 0.30
+    minimum_inliers = 0.40
+    maximum_mean_error = 0.45
+    minimum_occupied = 0.20
+    # A 20-frame scan makes the runner-up score vary by a few hundredths
+    # between runs. 0.04 rejected a visually correct lock at margin=0.032;
+    # keep a small separation check and rely on the absolute gates above.
+    minimum_quality_margin = 0.02
+    accepted = (
+        bscore >= minimum_quality and
+        inliers >= minimum_inliers and
+        mean_error <= maximum_mean_error and
+        occupied >= minimum_occupied and
+        quality_margin >= minimum_quality_margin
+    )
+    print(
+        f'QUALITY: inliers={inliers*100:.1f}% mean={mean_error:.3f} '
+        f'occupied={occupied*100:.1f}% unknown={unknown*100:.1f}% '
+        f'quality={bscore:.3f} margin={quality_margin:.3f} accepted={accepted}')
+    return bx, by, byaw, bscore, inliers, wx, wy, accepted, mean_error, occupied
 
 
 def save_overlay(img, meta, bx, by, byaw, wx, wy, bscore, inliers, out_path):
@@ -263,15 +334,18 @@ def main():
     t_start = time.monotonic()
     pts_ds, n_clouds = node.collect_scan_in_base(duration_s=1.2)
     print(f'COLLECTED: {n_clouds} frames -> {len(pts_ds)} downsampled wall pts')
-    bx, by, byaw, bscore, inliers, wx, wy = solve_global_pose(img, meta, pts_ds)
+    bx, by, byaw, bscore, inliers, wx, wy, accepted, mean_error, occupied = solve_global_pose(img, meta, pts_ds)
     elapsed = time.monotonic() - t_start
     print(f'RESULT: x={bx:.3f} y={by:.3f} yaw_deg={math.degrees(byaw):.1f} score={bscore:.3f} inliers={inliers*100:.1f}% elapsed={elapsed:.2f}s')
 
     save_overlay(img, meta, bx, by, byaw, wx, wy, bscore, inliers, '/tmp/auto_relocalize_verify.png')
     print('SAVED_OVERLAY: /tmp/auto_relocalize_verify.png')
 
-    node.publish_pose(bx, by, byaw)
-    print('PUBLISHED_INITIALPOSE')
+    if accepted:
+        node.publish_pose(bx, by, byaw)
+        print('PUBLISHED_INITIALPOSE')
+    else:
+        print('REJECTED_INITIALPOSE: localization quality below safety threshold')
     node.destroy_node()
     rclpy.shutdown()
 

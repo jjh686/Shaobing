@@ -1,0 +1,96 @@
+[0.011s] Invoking command in '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization': CMAKE_PREFIX_PATH=/opt/ros/humble /usr/bin/cmake --build /home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization -- -j8 -l8
+[0.098s] [ 42%] Built target small_gicp
+[0.104s] [ 71%] Built target small_gicp_relocalization_node
+[0.116s] Consolidate compiler generated dependencies of target small_gicp_relocalization
+[0.162s] [ 85%] Building CXX object CMakeFiles/small_gicp_relocalization.dir/src/small_gicp_relocalization.cpp.o
+[21.772s] [100%] Linking CXX shared library libsmall_gicp_relocalization.so
+[22.176s] [100%] Built target small_gicp_relocalization
+[22.183s] Invoked command in '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization' returned '0': CMAKE_PREFIX_PATH=/opt/ros/humble /usr/bin/cmake --build /home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization -- -j8 -l8
+[22.189s] Invoking command in '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization': CMAKE_PREFIX_PATH=/opt/ros/humble /usr/bin/cmake --install /home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization
+[22.194s] -- Install configuration: "Release"
+[22.195s] -- Execute custom install script
+[22.196s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/flat_container.hpp
+[22.196s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/gaussian_voxelmap.hpp
+[22.196s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/incremental_voxelmap.hpp
+[22.196s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/kdtree.hpp
+[22.196s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/kdtree_omp.hpp
+[22.196s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/kdtree_tbb.hpp
+[22.197s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/knn_result.hpp
+[22.197s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/projection.hpp
+[22.197s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/projective_search.hpp
+[22.197s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/sequential_voxelmap_accessor.hpp
+[22.197s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ann/traits.hpp
+[22.197s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/benchmark/benchmark.hpp
+[22.197s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/benchmark/benchmark_odom.hpp
+[22.198s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/benchmark/read_points.hpp
+[22.198s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/colored_icp_factor.hpp
+[22.198s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/general_factor.hpp
+[22.198s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/gicp_factor.hpp
+[22.198s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/icp_factor.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/plane_icp_factor.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/factors/robust_kernel.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_point.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_point_traits.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_proxy.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_registration.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/pcl/pcl_registration_impl.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/points/eigen.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/points/point_cloud.hpp
+[22.199s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/points/traits.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/optimizer.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/reduction.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/reduction_omp.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/reduction_tbb.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/registration.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/registration_helper.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/registration_result.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/rejector.hpp
+[22.200s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/registration/termination_criteria.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ros/ros1.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ros/ros2.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/ros/ros_impl.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/color_gradient.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/color_gradient_omp.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/color_gradient_tbb.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/downsampling.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/downsampling_omp.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/downsampling_tbb.hpp
+[22.201s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/fast_floor.hpp
+[22.202s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/lie.hpp
+[22.202s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/normal_estimation.hpp
+[22.202s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/normal_estimation_omp.hpp
+[22.202s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/normal_estimation_tbb.hpp
+[22.202s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/sort_omp.hpp
+[22.202s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/sort_tbb.hpp
+[22.202s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp/util/vector3i_hash.hpp
+[22.202s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/cmake/small_gicp/small_gicp-config.cmake
+[22.203s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/cmake/small_gicp/small_gicp-config-version.cmake
+[22.203s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/small_gicp_relocalization/small_gicp_relocalization_node
+[22.203s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/include/small_gicp_relocalization/small_gicp_relocalization/small_gicp_relocalization.hpp
+[22.204s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/library_path.sh
+[22.204s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/library_path.dsv
+[22.204s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/libsmall_gicp_relocalization.so
+[22.205s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/launch/small_gicp_relocalization_launch.py
+[22.205s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/ament_index/resource_index/package_run_dependencies/small_gicp_relocalization
+[22.205s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/ament_index/resource_index/parent_prefix_path/small_gicp_relocalization
+[22.205s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/ament_prefix_path.sh
+[22.205s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/ament_prefix_path.dsv
+[22.205s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/path.sh
+[22.205s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/environment/path.dsv
+[22.205s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/local_setup.bash
+[22.206s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/local_setup.sh
+[22.206s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/local_setup.zsh
+[22.206s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/local_setup.dsv
+[22.206s] -- Symlinking: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/package.dsv
+[22.211s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/ament_index/resource_index/packages/small_gicp_relocalization
+[22.212s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/ament_index/resource_index/rclcpp_components/small_gicp_relocalization
+[22.212s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/ament_cmake_export_dependencies-extras.cmake
+[22.212s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/ament_cmake_export_include_directories-extras.cmake
+[22.212s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/ament_cmake_export_libraries-extras.cmake
+[22.212s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/small_gicp_relocalizationConfig.cmake
+[22.212s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/cmake/small_gicp_relocalizationConfig-version.cmake
+[22.212s] -- Up-to-date symlink: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/share/small_gicp_relocalization/package.xml
+[22.213s] -- Up-to-date: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/libsmall_gicp.so
+[22.213s] -- Up-to-date: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/cmake/small_gicp/small_gicp-targets.cmake
+[22.213s] -- Up-to-date: /home/wangjiaming/.cache/rm_sentry_nav/install/small_gicp_relocalization/lib/cmake/small_gicp/small_gicp-targets-release.cmake
+[22.215s] Invoked command in '/home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization' returned '0': CMAKE_PREFIX_PATH=/opt/ros/humble /usr/bin/cmake --install /home/wangjiaming/.cache/rm_sentry_nav/build/small_gicp_relocalization

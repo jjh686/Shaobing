@@ -55,6 +55,12 @@ private:
   float global_leaf_size_;
   float registered_leaf_size_;
   float max_dist_sq_;
+  int max_registration_iterations_;
+  double min_correspondence_ratio_;
+  double min_near_inlier_ratio_;
+  double max_median_error_;
+  double max_step_translation_;
+  double max_step_rotation_deg_;
   std::vector<double> init_pose_;
 
   std::string map_frame_;
@@ -68,6 +74,7 @@ private:
   rclcpp::Time last_scan_time_;
   Eigen::Isometry3d result_t_;
   Eigen::Isometry3d previous_result_t_;
+  bool has_valid_pose_{false};
 
   pcl::PointCloud<pcl::PointXYZ>::Ptr global_map_;
   pcl::PointCloud<pcl::PointXYZ>::Ptr registered_scan_;
