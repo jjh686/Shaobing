@@ -39,15 +39,15 @@ max_temp_lost_count: 55
 outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
-yaw_offset: -0.1 # degree (原 -0.6; 归正 R_camera2gimbal 后补偿 ~+0.5° 左移约 2.6cm@3m; 越负越往右, 越大越往左)
-pitch_offset: 0.20 # degree (原 -1.4 -> 0.35 -> 0.20; 越大弹着点越往上抬, 越小越往下压)
+yaw_offset: 0.15 # degree (原 -0.6 -> -0.1 仍略偏右约 1.5cm -> +0.15 左移 ~1.3cm@3m; 越负越往右, 越大越往左)
+pitch_offset: 0.00 # degree (原 0.20 略偏上约 1cm -> 0.00 下压 ~1.05cm@3m; 越大越往上抬, 越小越往下压)
 comming_angle: 60 # degree
 leaving_angle: 30 # degree (中低速反小陀螺离去角；高速自转达到 center_aim_speed 时由中心候靶接管)
 max_fire_armor_angle: 26 # degree (追板模式正脸开火窗口：|delta_angle| <= 此值且+20ms不切板才发 mode=2)
 spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺选板与正脸窗口开火)
 center_aim_speed: 1.5 # rad/s (旋转靶中心候靶阈值：|w| 达此值锁圆心正前方打正脸，彻底消除云台锯齿滞后；设 99 可切回旧追板模式)
 center_fire_angle: 6.0 # degree (中心候靶正脸开火半窗：预测命中时刻 |delta_impact| <= 此值发 mode=2，±6° 在 0.48 转/秒下约 69ms 窗口)
-armor_pitch_deg: 5 # degree (实测当前 60x60 考核靶几乎竖直，5° 减小 optimize_yaw 向心收缩；换回标准 15° 实车装甲板时改回 15)
+armor_pitch_deg: 10 # degree (60x60 靶近竖直，5° 实测会诱发单帧翻号，10° 兼顾防翻号与低仰角；标准 15° 实车装甲板可改回 15)
 decision_speed: 8 # rad/s
 high_speed_delay_time: 0.070 # s (原 0.035 -> 0.100 过冲 -> 回调 0.070；旋转靶可按 ±0.010 微调)
 low_speed_delay_time: 0.065 # s (原 0.030 -> 0.095 过冲 -> 回调 0.065；打偏后可+0.010、打偏前可-0.010微调)

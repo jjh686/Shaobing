@@ -204,16 +204,21 @@ void Target::update_candidate(const Armor & armor)
     });
 
   // Balance robots have only two armors; never index a third candidate.
+  // 用无翻号歧义的像素横向位置误差(归一化到半径 r)作为主导匹配项，姿态角仅作辅助权重，
+  // 彻底防止竖直板/单灯条单帧 optimize_yaw 翻号把新转入的左侧板错配给右侧旧板。
+  const double r_scale = std::clamp(ekf_.x[8], 0.15, 0.45);
   const auto candidate_count = std::min<std::size_t>(3, xyza_i_list.size());
   for (std::size_t i = 0; i < candidate_count; i++) {
     const auto & xyza = xyza_i_list[i].first;
     Eigen::Vector3d ypd = tools::xyz2ypd(xyza.head(3));
-    auto angle_error = std::abs(tools::limit_rad(armor.ypr_in_world[0] - xyza[3])) +
-                       std::abs(tools::limit_rad(armor.ypd_in_world[0] - ypd[0]));
+    const double lat_err_norm =
+      std::abs(tools::limit_rad(armor.ypd_in_world[0] - ypd[0])) * std::max(0.5, ypd[2]) / r_scale;
+    const double yaw_err = std::abs(tools::limit_rad(armor.ypr_in_world[0] - xyza[3]));
+    const double match_cost = 3.0 * lat_err_norm + 0.5 * yaw_err;
 
-    if (std::abs(angle_error) < std::abs(min_angle_error)) {
+    if (match_cost < min_angle_error) {
       id = xyza_i_list[i].second;
-      min_angle_error = angle_error;
+      min_angle_error = match_cost;
     }
   }
 
@@ -241,10 +246,16 @@ void Target::update_ypda(const Armor & armor, int id)
   auto center_yaw = std::atan2(armor.xyz_in_world[1], armor.xyz_in_world[0]);
   auto delta_angle = tools::limit_rad(armor.ypr_in_world[0] - center_yaw);
   // 恢复 yaw/pitch 观测方差原值 4e-3，大倾角(>28.6°)仅适度放大距离方差防拽歪圆心；
-  // 保持 angle_r 原始值，确保 EKF 优先把装甲板姿态变化收敛为自转角速度 w 而非假横移 vy。
+  // 正常帧保持 angle_r 原始值以收敛自转角速度 w，若已锁定(>5帧)且单帧朝向突变 >30°
+  //（竖直板/单灯条翻号野值）则临时放大该帧 angle_r 跳过坏朝向，仍照常吸收精准方位角位置观测。
   const double oblique = std::max(0.0, std::abs(delta_angle) - 0.50);
   const double dist_r = log(std::abs(delta_angle) + 1) + 1 + 2.0 * oblique * oblique;
-  const double angle_r = log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2;
+  double angle_r = log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2;
+  const double pred_angle = tools::limit_rad(ekf_.x[6] + id * 2 * CV_PI / armor_num_);
+  const double angle_innov = std::abs(tools::limit_rad(armor.ypr_in_world[0] - pred_angle));
+  if (update_count_ > 5 && angle_innov > 30.0 / 57.2957795) {
+    angle_r = 10.0;
+  }
   Eigen::VectorXd R_dig{{4e-3, 4e-3, dist_r, angle_r}};
 
   //测量过程噪声偏差的方差
