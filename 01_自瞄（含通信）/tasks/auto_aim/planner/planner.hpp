@@ -49,6 +49,7 @@ private:
   double spin_select_speed_;
   double center_aim_speed_;
   double center_fire_angle_;
+  double center_fire_time_offset_;
   double low_speed_delay_time_, high_speed_delay_time_, decision_speed_;
 
   TinySolver * yaw_solver_;

@@ -42,6 +42,8 @@ Planner::Planner(const std::string & config_path)
     yaml["center_aim_speed"] ? yaml["center_aim_speed"].as<double>() : 1.5;
   center_fire_angle_ =
     (yaml["center_fire_angle"] ? yaml["center_fire_angle"].as<double>() : 6.0) / 57.2957795;
+  center_fire_time_offset_ =
+    yaml["center_fire_time_offset"] ? yaml["center_fire_time_offset"].as<double>() : 0.0;
   decision_speed_ = tools::read<double>(yaml, "decision_speed");
   high_speed_delay_time_ = tools::read<double>(yaml, "high_speed_delay_time");
   low_speed_delay_time_ = tools::read<double>(yaml, "low_speed_delay_time");
@@ -157,8 +159,27 @@ Plan Planner::plan(Target target, double bullet_speed)
   const bool is_spinning = (impact_spin_rate >= spin_select_speed_);
   bool facing_ok = false;
   if (use_center_aim) {
-    // 中心候靶模式：枪口稳守圆心正前方（无切板跳变与动态滞后），仅在预测命中时刻正脸过门窄窗内开火
-    facing_ok = std::abs(center_aim.delta_angle) <= center_fire_angle_;
+    // 中心候靶模式：枪口稳守圆心正前方（无切板跳变与动态滞后），仅在经 center_fire_time_offset_
+    // 校准后的预测命中时刻正脸过门窄窗内开火（负值推迟开火，正值提前开火）。
+    double min_abs_delta = std::abs(center_aim.delta_angle);
+    if (std::abs(center_fire_time_offset_) > 1e-6) {
+      impact_target.predict(center_fire_time_offset_);
+      const auto fire_armors = impact_target.armor_xyza_list();
+      const Eigen::VectorXd fire_x = impact_target.ekf_x();
+      if (
+        !fire_armors.empty() && fire_x.size() >= 3 && std::isfinite(fire_x[0]) &&
+        std::isfinite(fire_x[2])) {
+        const double fire_center_yaw = std::atan2(fire_x[2], fire_x[0]);
+        min_abs_delta = 1e10;
+        for (const auto & armor_xyza : fire_armors) {
+          const double abs_delta = std::abs(tools::limit_rad(armor_xyza[3] - fire_center_yaw));
+          if (abs_delta < min_abs_delta) {
+            min_abs_delta = abs_delta;
+          }
+        }
+      }
+    }
+    facing_ok = min_abs_delta <= center_fire_angle_;
   } else {
     const double max_facing_rad = is_spinning ? max_fire_armor_angle_ : kStaticMaxFacingAngleRad;
     facing_ok = std::abs(center_aim.delta_angle) <= max_facing_rad;
@@ -252,8 +273,8 @@ bool Planner::should_center_aim(
     return false;
   const double max_r = std::max(ekf_x[8], ekf_x[8] + ekf_x[9]);
   if (std::hypot(ekf_x[0], ekf_x[2]) <= std::max(0.2, max_r + 0.15)) return false;
-  // 迟滞防抖：进入阈值 center_aim_speed_，退出阈值 0.7 * center_aim_speed_
-  const double threshold = active ? (0.7 * center_aim_speed_) : center_aim_speed_;
+  // 迟滞防抖：进入阈值 center_aim_speed_，退出阈值 0.5 * center_aim_speed_（防短暂盲区 w 波动误退）
+  const double threshold = active ? (0.5 * center_aim_speed_) : center_aim_speed_;
   return std::abs(ekf_x[7]) >= threshold;
 }
 
