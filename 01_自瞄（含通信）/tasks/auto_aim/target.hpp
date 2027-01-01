@@ -31,8 +31,8 @@ public:
 
   void predict(std::chrono::steady_clock::time_point t);
   void predict(double dt);
-  // 暂丢(temp_lost)期间对线速度快速衰减防飞车，对自转角速度 w 采用慢衰减保持跨盲区旋转连续性
-  void damp_velocities(double dt, double tau_s = 0.10, double tau_w_s = 1.50);
+  // 暂丢(temp_lost)期间仅对线速度快速衰减防飞车；默认保留自转角速度 w(tau_w_s=0) 避免盲区掉速与出盲区超调
+  void damp_velocities(double dt, double tau_s = 0.10, double tau_w_s = 0.0);
   // Commit an observation only if the resulting estimate remains physically valid.
   bool update(const Armor & armor);
 

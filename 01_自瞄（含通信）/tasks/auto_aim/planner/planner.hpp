@@ -47,6 +47,8 @@ private:
   double leaving_angle_;
   double max_fire_armor_angle_;
   double spin_select_speed_;
+  double center_aim_speed_;
+  double center_fire_angle_;
   double low_speed_delay_time_, high_speed_delay_time_, decision_speed_;
 
   TinySolver * yaw_solver_;
@@ -64,11 +66,15 @@ private:
   };
 
   int selected_armor_id_{-1};
+  bool center_aim_active_{false};
 
+  bool should_center_aim(
+    const Target & target, const std::vector<Eigen::Vector4d> & armor_list, bool active) const;
   int select_armor_index(
     const Target & target, const std::vector<Eigen::Vector4d> & armor_list, int preferred_id) const;
-  AimPoint aim(const Target & target, double bullet_speed, int preferred_id);
-  Trajectory get_trajectory(Target & target, double yaw0, double bullet_speed);
+  AimPoint aim(const Target & target, double bullet_speed, int preferred_id, bool use_center_aim);
+  Trajectory get_trajectory(
+    Target & target, double yaw0, double bullet_speed, bool use_center_aim);
 };
 
 }  // namespace auto_aim

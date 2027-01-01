@@ -35,17 +35,19 @@ min_confidence: 0.60
 
 #####-----tracker参数-----#####
 min_detect_count: 3
-max_temp_lost_count: 35
+max_temp_lost_count: 55
 outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
-yaw_offset: -0.6 # degree (原 -1; 越负弹着点越往右, 越大越往左)
+yaw_offset: -0.1 # degree (原 -0.6; 归正 R_camera2gimbal 后补偿 ~+0.5° 左移约 2.6cm@3m; 越负越往右, 越大越往左)
 pitch_offset: 0.20 # degree (原 -1.4 -> 0.35 -> 0.20; 越大弹着点越往上抬, 越小越往下压)
 comming_angle: 60 # degree
-leaving_angle: 30 # degree (反小陀螺离去角：待实车验证绿框稳定贴合后再按需收紧至 22~25)
-max_fire_armor_angle: 26 # degree (旋转靶正脸开火窗口：|delta_angle| <= 此值且+20ms不切板才发 mode=2)
-spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺定向选板与正脸窗口开火)
-armor_pitch_deg: 8 # degree (当前 60x60 考核靶几乎竖直，先按 8° 对齐；换回标准 15° 实车装甲板时改回 15)
+leaving_angle: 30 # degree (中低速反小陀螺离去角；高速自转达到 center_aim_speed 时由中心候靶接管)
+max_fire_armor_angle: 26 # degree (追板模式正脸开火窗口：|delta_angle| <= 此值且+20ms不切板才发 mode=2)
+spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺选板与正脸窗口开火)
+center_aim_speed: 1.5 # rad/s (旋转靶中心候靶阈值：|w| 达此值锁圆心正前方打正脸，彻底消除云台锯齿滞后；设 99 可切回旧追板模式)
+center_fire_angle: 6.0 # degree (中心候靶正脸开火半窗：预测命中时刻 |delta_impact| <= 此值发 mode=2，±6° 在 0.48 转/秒下约 69ms 窗口)
+armor_pitch_deg: 5 # degree (实测当前 60x60 考核靶几乎竖直，5° 减小 optimize_yaw 向心收缩；换回标准 15° 实车装甲板时改回 15)
 decision_speed: 8 # rad/s
 high_speed_delay_time: 0.070 # s (原 0.035 -> 0.100 过冲 -> 回调 0.070；旋转靶可按 ±0.010 微调)
 low_speed_delay_time: 0.065 # s (原 0.030 -> 0.095 过冲 -> 回调 0.065；打偏后可+0.010、打偏前可-0.010微调)
@@ -70,9 +72,9 @@ vid_pid: "2bdf:0001"
 # 这只核对两端坐标一致性；剩余安装误差仍需标定。电控改矩阵时须同步此处。
 R_gimbal2imubody: [0, 1, 0, -1, 0, 0, 0, 0, 1]
 
-# [8mm 镜头初值修正] 原值 1818/1822 系照抄 demo.yaml(6mm 镜头)，实测 1440x1080 静帧转云台反推真实 fx≈2380~2420；
+# [8mm 镜头内参] 实测 945 帧实车旋转中心回归反推 fx≈2420.3 px（斜率残差仅 -0.84%）；
 # 后续可用圆点标定板跑 calibrate_camera 替换为实测精确内参与畸变。
-camera_matrix: [2400.0, 0.0, 720.0, 0.0, 2400.0, 540.0, 0.0, 0.0, 1.0]
+camera_matrix: [2420.0, 0.0, 720.0, 0.0, 2420.0, 540.0, 0.0, 0.0, 1.0]
 distort_coeffs: [0.0, 0.0, 0.0, 0.0, 0.0]
 
 # [手眼外参归正] 原值系照抄 demo.yaml（带 -1.53° 假 roll，导致竖直装甲板 optimize_yaw 翻号/偏置）；
