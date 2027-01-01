@@ -71,8 +71,8 @@
 #define FOLLOW_TRANS_KD               22.0f /* 纯平移阻尼微分 cmd_wz / (deg/s) */
 #define FOLLOW_TRANS_I_MAX           250.0f /* 纯平移积分上限 (cmd_wz), 防止打滑或换向串扰 */
 #define FOLLOW_TRANS_I_ERR_MAX         7.0f /* 偏角超 7° 暂停积分防打滑/碰撞饱和 */
-#define FOLLOW_VX_RIGHT_BIAS_GAIN   0.0040f /* 前进起步/巡航右偏前馈 (仅 vx>0 生效, 倒车为 0 防往右推头触发左偏) */
-#define FOLLOW_VX_RIGHT_BIAS_MAX     220.0f /* 抗右偏前馈上限 (cmd_wz) */
+#define FOLLOW_VX_RIGHT_BIAS_GAIN   0.0060f /* 前进起步/巡航右偏前馈 (仅 vx>0 生效, 倒车为 0 防往右推头触发左偏) */
+#define FOLLOW_VX_RIGHT_BIAS_MAX     280.0f /* 抗右偏前馈上限 (cmd_wz) */
 #define FOLLOW_MOVE_D_TAU_S          0.022f /* 微分一阶低通时间常数 22ms (截止 ~7.2Hz) */
 #define FOLLOW_MOVE_D_MAX           2400.0f /* 微分项上限, 充分利用 250W 出弯刹停余量 */
 #define VT_MAX_APS              42000.0f /* 单轮最大目标转速 (7000 RPM), 超限时四轮等比例缩放防歪向 */
@@ -239,15 +239,23 @@ static void MecanumCalculate()
 #define OMNI_KY (OMNI_A / OMNI_R0)
 #define OMNI_KW (OMNI_R0 * DEGREE_2_RAD)
 
-/* ---------------- 单轮增益补偿 ----------------
- * 落地实测: motor_rf(右前) 和 motor_lb(左后) 速度偏低
- * 系数 = 最快轮速度 / 该轮速度, >1 表示提升该轮目标值
- * 注意: 补偿会让慢轮电流增大, 需监控温度
+/* ---------------- 单轮增益与机械对称配平 ----------------
+ * 四轮增益保持 1.000f 以确保旋转项 w 严格 1:1 对称、不恶化起步锁头;
+ * 实拍左前(LF)/右后(RB)轮组距X轴比RF/LB更靠外, 在光滑地砖上造成前进微右偏/倒车微左偏:
+ * 1) 稳态配平 CHASSIS_VX_TO_VY_TRIM = -0.085f (-0.06 略欠, -0.12 匀速反偏, 取中点零偏);
+ * 2) 起步加速瞬态配平 CHASSIS_AX_TO_VY_TRIM = -0.045f (仅加速阶段按 vx_cmd_slew 微分平滑生效,
+ *    进匀速/刹车/小陀螺自动归零, 静止受 18%|vx| 限幅不抽动);
+ * 后续若拆改机械实现四轮镜像对称, 将两个 TRIM 改回 0.0f 即可.
  */
-#define LF_COMP   1.000f   // 左前
-#define RF_COMP   1.000f   // 右前
-#define LB_COMP   1.000f   // 左后
-#define RB_COMP   1.000f   // 右后
+#define LF_COMP                  1.000f   // 左前
+#define RF_COMP                  1.000f   // 右前
+#define LB_COMP                  1.000f   // 左后
+#define RB_COMP                  1.000f   // 右后
+#define CHASSIS_VX_TO_VY_TRIM  (-0.085f)  // 匀速直行配平: 前进左补 / 倒车右补
+#define CHASSIS_AX_TO_VY_TRIM  (-0.045f)  // 起步加速瞬态侧向配平 (s)
+#define CHASSIS_AX_VY_TRIM_TAU_S 0.040f   // 加速度一阶低通时间常数 40ms
+#define CHASSIS_AX_VY_TRIM_MAX  2200.0f   // 起步瞬态配平上限 (cmd_vy)
+#define CHASSIS_AX_VY_RATIO_MAX  0.18f    // 起步瞬态配平不超过当前 |vx| 的 18%, 防静止抽动
 
 /**
  * @brief 四轮X型全向轮正运动学
@@ -255,22 +263,37 @@ static void MecanumCalculate()
  */
 static void OmniCalculate()
 {
-    const float w = wz_cmd_slew * OMNI_KW;
-
-    vt_lf =  OMNI_KX * chassis_vx + OMNI_KY * chassis_vy + w;
-    vt_rf = -OMNI_KX * chassis_vx + OMNI_KY * chassis_vy + w;
-    vt_lb =  OMNI_KX * chassis_vx - OMNI_KY * chassis_vy + w;
-    vt_rb = -OMNI_KX * chassis_vx - OMNI_KY * chassis_vy + w;
-
-    /* 只在接近直行时补偿, 避免影响横移 */
-    if (fabsf(chassis_vy) < 100.0f)
+    static float prev_vx_slew = 0.0f;
+    static float vx_ax_filt   = 0.0f;
+    if (chassis_cmd_recv.chassis_mode == CHASSIS_ZERO_FORCE ||
+        chassis_cmd_recv.chassis_mode == CHASSIS_ROTATE)
     {
-        vt_lf *= LF_COMP;
-        vt_rf *= RF_COMP;
-        vt_lb *= LB_COMP;
-        vt_rb *= RB_COMP;
+        prev_vx_slew = vx_cmd_slew;
+        vx_ax_filt   = 0.0f;
+    }
+    const float raw_ax = (vx_cmd_slew - prev_vx_slew) / CHASSIS_LOOP_PERIOD_S;
+    prev_vx_slew = vx_cmd_slew;
+    const float alpha = CHASSIS_LOOP_PERIOD_S / (CHASSIS_AX_VY_TRIM_TAU_S + CHASSIS_LOOP_PERIOD_S);
+    vx_ax_filt += alpha * (raw_ax - vx_ax_filt);
+
+    float vy_acc_trim = 0.0f;
+    if (chassis_cmd_recv.chassis_mode != CHASSIS_ROTATE &&
+        (vx_cmd_slew * vx_ax_filt) > 0.0f)
+    {
+        vy_acc_trim = CHASSIS_AX_TO_VY_TRIM * vx_ax_filt;
+        float lim = CHASSIS_AX_VY_RATIO_MAX * fabsf(vx_cmd_slew);
+        if (lim > CHASSIS_AX_VY_TRIM_MAX) lim = CHASSIS_AX_VY_TRIM_MAX;
+        if (vy_acc_trim >  lim) vy_acc_trim =  lim;
+        if (vy_acc_trim < -lim) vy_acc_trim = -lim;
     }
 
+    const float w = wz_cmd_slew * OMNI_KW;
+    const float vy_comp = chassis_vy + CHASSIS_VX_TO_VY_TRIM * chassis_vx + vy_acc_trim;
+
+    vt_lf = ( OMNI_KX * chassis_vx + OMNI_KY * vy_comp + w) * LF_COMP;
+    vt_rf = (-OMNI_KX * chassis_vx + OMNI_KY * vy_comp + w) * RF_COMP;
+    vt_lb = ( OMNI_KX * chassis_vx - OMNI_KY * vy_comp + w) * LB_COMP;
+    vt_rb = (-OMNI_KX * chassis_vx - OMNI_KY * vy_comp + w) * RB_COMP;
 }
 
 #endif /* CHASSIS_OMNI */
