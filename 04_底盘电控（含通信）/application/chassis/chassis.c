@@ -34,21 +34,27 @@
  * 换算: 全向轮 OMNI_KX/KY ≈ 0.707, OMNI_KW ≈ 4.023 -> 等效轮速斜坡仍为 26000 / 45000 aps/s */
 #define VT_ACCEL_SLEW_APS_PER_S 26000.0f
 #define VT_DECEL_SLEW_APS_PER_S 45000.0f
-#define VX_ACCEL_SLEW_PER_S     48000.0f /* 平移加速斜坡 (≈31200 aps/s 轮速, 兼顾 250W 爆发力与起步直线稳定) */
-#define VX_DECEL_SLEW_PER_S    110000.0f /* 平移急刹/入弯减速斜坡 (再生制动不耗功率, 缩短入弯推头距离) */
+#define VX_ACCEL_SLEW_PER_S         48000.0f /* 前后平移加速斜坡 (≈31200 aps/s 轮速, 兼顾 250W 爆发力与抓地) */
+#define VY_ACCEL_SLEW_PER_S         40000.0f /* 左右横移加速斜坡 (按 OMNI_KX/OMNI_KY≈0.857 归一化, 与前后轮缘抓地一致防打滑) */
+#define VX_DECEL_SLEW_PER_S         75000.0f /* 前后制动斜坡 (防全向轮抱死打滑, 配合全程电刹停得更短更直) */
+#define VY_DECEL_SLEW_PER_S         64000.0f /* 左右制动斜坡 (按 OMNI_KX/OMNI_KY 归一化, 防止横移急停甩头) */
+#define CHASSIS_BRAKE_STOP_APS        300.0f /* ref=0 时主动电刹至实测轮速 < 300 aps (~0.025m/s) 才停机, 消除断电溜车 */
 #define WZ_ACCEL_SLEW_PER_S         6500.0f /* 小陀螺旋转加速斜坡 (≈26000 aps/s 轮速) */
 #define WZ_DECEL_SLEW_PER_S        11200.0f /* 小陀螺旋转减速斜坡 (≈45000 aps/s 轮速) */
 /* 跟随云台为位置闭环, 复用小陀螺慢斜坡会引入 0.6~0.8s 滞后并导致追齐过冲甩尾;
  * 独立使用快斜坡兼顾毛刺滤波与入弯紧跟/出弯不甩尾 */
 #define WZ_FOLLOW_ACCEL_SLEW_PER_S 30000.0f
 #define WZ_FOLLOW_DECEL_SLEW_PER_S 50000.0f
-/* 跟随云台急转时高速平移按需让路 (入弯早降速收紧转弯半径防漂移, 直道保持 2.35m/s 满速) */
-#define FOLLOW_YIELD_WZ_START        500.0f /* |wz| 低于此不限平移 (约 20% 打杆即开始入弯预减速) */
-#define FOLLOW_YIELD_WZ_FULL        1800.0f /* |wz| 达到此(约 75% 打杆)时收至满抓地弯速 V_CAP_FULL */
-#define FOLLOW_YIELD_ERR_START         4.5f /* |offset_angle| 低于此不限平移 (deg) */
-#define FOLLOW_YIELD_ERR_FULL         16.0f /* |offset_angle| 达到此时收至 V_CAP_FULL (deg) */
-#define FOLLOW_YIELD_RATE_START       15.0f /* |d(offset)/dt| 低于此不触发甩尾让路 (deg/s) */
-#define FOLLOW_YIELD_RATE_FULL        55.0f /* |d(offset)/dt| 达到此时平移让路保刹停力矩 (deg/s) */
+/* 跟随云台急转时高速平移按需让路 (仅在主动打左摇杆转弯及其出弯尾段生效, 纯四向平移不误砍速) */
+#define FOLLOW_YIELD_WZ_START        500.0f /* 主动转弯 |wz| 低于此不限平移 */
+#define FOLLOW_YIELD_WZ_FULL        1800.0f /* 主动转弯 |wz| 达到此时收至 V_CAP_FULL */
+#define FOLLOW_YIELD_ERR_START         4.5f /* 主动转弯 |offset_angle| 低于此不限平移 (deg) */
+#define FOLLOW_YIELD_ERR_FULL         16.0f /* 主动转弯 |offset_angle| 达到此时收至 V_CAP_FULL (deg) */
+#define FOLLOW_YIELD_RATE_START       15.0f /* 主动转弯 |d(offset)/dt| 低于此不触发甩尾让路 (deg/s) */
+#define FOLLOW_YIELD_RATE_FULL        55.0f /* 主动转弯 |d(offset)/dt| 达到此时平移让路保刹停力矩 (deg/s) */
+#define FOLLOW_TURN_HOLD_S            0.45f /* 松开左摇杆后保持弯道防甩尾让路窗口 (s) */
+#define FOLLOW_TRANS_YIELD_ERR_START   7.0f /* 纯平移防单轮打滑锁死阈值: 平时 |off|<4° 零干预, >7° 温和让路拉回抓地 */
+#define FOLLOW_TRANS_YIELD_ERR_FULL   16.0f /* 纯平移安全满限速偏角 (deg) */
 #define FOLLOW_YIELD_RELEASE_PER_S     2.0f /* 出弯让路释放速率 (1.0->0 约 0.50s, 等车尾锁正再弹射出弯) */
 #define FOLLOW_YIELD_V_MAX         43500.0f /* 满杆直行平移上限 (匹配 65.0*660=42900) */
 #define FOLLOW_YIELD_V_CAP_FULL    16500.0f /* 满杆急转弯速 (~0.90 m/s, 最小转弯直径 ~0.87m 紧贴 1m 桩距) */
@@ -56,9 +62,17 @@
 #define FOLLOW_CORNER_WZ_REF        2400.0f /* 满杆前馈归一化基准 */
 #define FOLLOW_CORNER_INWARD_GAIN      0.12f /* 满杆向弯心内切比例 (~6.8° 咬弯角, 约 0.11~0.19 m/s) */
 #define FOLLOW_CORNER_INWARD_MAX    3500.0f /* 向心内切上限 (~0.19 m/s), 防止过激内拉 */
-/* 跟随云台阻尼微分 (三阶闭环临界阻尼, 强力刹停全向轮出弯旋转惯性甩尾) */
-#define FOLLOW_MOVE_KP               125.0f /* 移动/转杆跟随比例增益 */
-#define FOLLOW_MOVE_KD                20.0f /* cmd_wz / (deg/s), 临界阻尼强力锁尾 */
+/* 跟随云台阻尼微分 (主动转弯用 PD 锁尾, 纯四向平移加紧死区 + 抗饱和积分 + 起步右偏前馈实现零静差直行) */
+#define FOLLOW_MOVE_KP               125.0f /* 主动转弯跟随比例增益 */
+#define FOLLOW_MOVE_KD                20.0f /* 主动转弯阻尼微分 cmd_wz / (deg/s) */
+#define FOLLOW_TRANS_DEADBAND_DEG      0.2f /* 纯平移锁头死区 (deg) */
+#define FOLLOW_TRANS_KP              165.0f /* 纯平移锁头比例增益 */
+#define FOLLOW_TRANS_KI               25.0f /* 纯平移锁头积分增益 cmd_wz / (deg*s), 温和消静差防积爆 */
+#define FOLLOW_TRANS_KD               22.0f /* 纯平移阻尼微分 cmd_wz / (deg/s) */
+#define FOLLOW_TRANS_I_MAX           250.0f /* 纯平移积分上限 (cmd_wz), 防止打滑或换向串扰 */
+#define FOLLOW_TRANS_I_ERR_MAX         7.0f /* 偏角超 7° 暂停积分防打滑/碰撞饱和 */
+#define FOLLOW_VX_RIGHT_BIAS_GAIN   0.0040f /* 前进起步/巡航右偏前馈 (仅 vx>0 生效, 倒车为 0 防往右推头触发左偏) */
+#define FOLLOW_VX_RIGHT_BIAS_MAX     220.0f /* 抗右偏前馈上限 (cmd_wz) */
 #define FOLLOW_MOVE_D_TAU_S          0.022f /* 微分一阶低通时间常数 22ms (截止 ~7.2Hz) */
 #define FOLLOW_MOVE_D_MAX           2400.0f /* 微分项上限, 充分利用 250W 出弯刹停余量 */
 #define VT_MAX_APS              42000.0f /* 单轮最大目标转速 (7000 RPM), 超限时四轮等比例缩放防歪向 */
@@ -125,10 +139,10 @@ void ChassisInit()
         .can_init_config.can_handle = &hcan1,
         .controller_param_init_config = {
             .speed_PID = {
-                .Kp = 2.8f,
-                .Ki = 0.5f,
+                .Kp = 2.6f,
+                .Ki = 1.5f,
                 .Kd = 0,
-                .IntegralLimit = 2000,
+                .IntegralLimit = 3500,
                 .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
                 .MaxOut = 15000,
             },
@@ -317,15 +331,27 @@ static void LimitChassisOutput()
         vt_cmd_rb = vt_rb;
     }
 
-    /* 参考值为 0 时清积分 + 停电机, 彻底消除零速抖动 */
-    if (fabsf(vt_cmd_lf) < 1.0f) { motor_lf->motor_controller.speed_PID.Iout = 0.0f; DJIMotorStop(motor_lf); }
-    else                          { DJIMotorEnable(motor_lf); }
-    if (fabsf(vt_cmd_rf) < 1.0f) { motor_rf->motor_controller.speed_PID.Iout = 0.0f; DJIMotorStop(motor_rf); }
-    else                          { DJIMotorEnable(motor_rf); }
-    if (fabsf(vt_cmd_lb) < 1.0f) { motor_lb->motor_controller.speed_PID.Iout = 0.0f; DJIMotorStop(motor_lb); }
-    else                          { DJIMotorEnable(motor_lb); }
-    if (fabsf(vt_cmd_rb) < 1.0f) { motor_rb->motor_controller.speed_PID.Iout = 0.0f; DJIMotorStop(motor_rb); }
-    else                          { DJIMotorEnable(motor_rb); }
+    /* 参考值为 0 时清积分防反冲, 但仅在实测轮速已刹停(<300 aps)后才停机, 消除高速断电溜车 */
+    if (fabsf(vt_cmd_lf) < 1.0f) {
+        motor_lf->motor_controller.speed_PID.Iout = 0.0f;
+        if (fabsf(motor_lf->measure.speed_aps) < CHASSIS_BRAKE_STOP_APS) DJIMotorStop(motor_lf);
+        else                                                              DJIMotorEnable(motor_lf);
+    } else { DJIMotorEnable(motor_lf); }
+    if (fabsf(vt_cmd_rf) < 1.0f) {
+        motor_rf->motor_controller.speed_PID.Iout = 0.0f;
+        if (fabsf(motor_rf->measure.speed_aps) < CHASSIS_BRAKE_STOP_APS) DJIMotorStop(motor_rf);
+        else                                                              DJIMotorEnable(motor_rf);
+    } else { DJIMotorEnable(motor_rf); }
+    if (fabsf(vt_cmd_lb) < 1.0f) {
+        motor_lb->motor_controller.speed_PID.Iout = 0.0f;
+        if (fabsf(motor_lb->measure.speed_aps) < CHASSIS_BRAKE_STOP_APS) DJIMotorStop(motor_lb);
+        else                                                              DJIMotorEnable(motor_lb);
+    } else { DJIMotorEnable(motor_lb); }
+    if (fabsf(vt_cmd_rb) < 1.0f) {
+        motor_rb->motor_controller.speed_PID.Iout = 0.0f;
+        if (fabsf(motor_rb->measure.speed_aps) < CHASSIS_BRAKE_STOP_APS) DJIMotorStop(motor_rb);
+        else                                                              DJIMotorEnable(motor_rb);
+    } else { DJIMotorEnable(motor_rb); }
     
     // 完成功率限制后进行电机参考输入设定
     DJIMotorSetRef(motor_lf, vt_cmd_lf);
@@ -420,6 +446,8 @@ void ChassisTask()
     static float   follow_prev_err = 0.0f;
     static float   follow_d_err_filt = 0.0f; /* 一阶低通后的 d(offset_angle)/dt (deg/s) */
     static float   follow_yield_t = 0.0f;    /* 急转/出弯平移让路包络 [0, 1] */
+    static float   follow_i_term = 0.0f;     /* 纯平移跟随积分项 (消除直行/横移静差与轮系偏阻) */
+    static float   follow_turn_hold_s = 0.0f;/* 主动转弯后保持弯道防漂移让路的时间窗口 (s) */
     float follow_ff_wz = 0.0f;               /* 本周期 Yaw 摇杆前馈, 防弯中反馈抵消导致误加速 */
     if (chassis_cmd_recv.chassis_mode != CHASSIS_FOLLOW_GIMBAL_YAW)
     {
@@ -427,6 +455,8 @@ void ChassisTask()
         follow_d_init = 0u;
         follow_d_err_filt = 0.0f;
         follow_yield_t = 0.0f;
+        follow_i_term = 0.0f;
+        follow_turn_hold_s = 0.0f;
     }
 
     switch (chassis_cmd_recv.chassis_mode)
@@ -434,7 +464,7 @@ void ChassisTask()
     case CHASSIS_NO_FOLLOW: // 底盘维持全向机动,wz由cmd层决定(手动为0,自动导航为vision_recv_data->wz)
         // chassis_cmd_recv.wz = 0;
         break;
-    case CHASSIS_FOLLOW_GIMBAL_YAW: // 跟随云台(移动/转杆中前馈+PD阻尼实时紧锁, 静止时滞回防抖)
+    case CHASSIS_FOLLOW_GIMBAL_YAW: // 跟随云台(纯平移紧锁+积分+抗右偏前馈, 主动转弯用PD阻尼+弯道让路, 静止滞回防抖)
     {
         const float max_wz  = 4000.0f; /* 实测 1°/s ≈ 18.15 cmd_wz -> 上限约 220°/s, 覆盖满杆 158°/s 云台 */
         const float ff_wz   = chassis_cmd_recv.wz; /* 来自 Yaw 摇杆的 85% 速度前馈, 松杆为 0 */
@@ -457,32 +487,76 @@ void ChassisTask()
             follow_d_err_filt += alpha * (raw_rate - follow_d_err_filt);
             follow_prev_err = err;
         }
-        const int moving      = (fabsf(chassis_cmd_recv.vx) > 100.0f) || (fabsf(chassis_cmd_recv.vy) > 100.0f);
+        const int moving      = (fabsf(chassis_cmd_recv.vx) > 100.0f) || (fabsf(chassis_cmd_recv.vy) > 100.0f) ||
+                                (fabsf(vx_cmd_slew) > 100.0f)         || (fabsf(vy_cmd_slew) > 100.0f);
         const int yaw_turning = (fabsf(ff_wz) > 10.0f);
+        if (yaw_turning)
+        {
+            follow_turn_hold_s = FOLLOW_TURN_HOLD_S;
+        }
+        else if (follow_turn_hold_s > 0.0f)
+        {
+            follow_turn_hold_s -= CHASSIS_LOOP_PERIOD_S;
+            if (follow_turn_hold_s < 0.0f) follow_turn_hold_s = 0.0f;
+        }
         if (moving || yaw_turning)
         {
-            /* 移动或正在拨动云台 Yaw 杆: 绕过静止滞回, 用 0.5° 小死区 + PD 阻尼 + 摇杆前馈实时紧跟/刹停 */
+            /* 移动或正在拨动云台 Yaw 杆:
+             * 纯平移(!yaw_turning 且已过出弯尾段)用紧死区+高Kp+抗饱和I+起步抗右偏前馈实现零静差直行;
+             * 主动转弯及出弯尾段保留原 Run 9 弯道 PD 参数并衰减积分, 防止弯道过冲 */
             follow_active = 0u;
-            const float move_deadband = 0.5f;
-            const float move_kp       = FOLLOW_MOVE_KP;
+            const int   pure_trans    = (!yaw_turning && follow_turn_hold_s <= 0.0f);
+            const float move_deadband = pure_trans ? FOLLOW_TRANS_DEADBAND_DEG : 0.5f;
+            const float move_kp       = pure_trans ? FOLLOW_TRANS_KP : FOLLOW_MOVE_KP;
+            const float move_kd       = pure_trans ? FOLLOW_TRANS_KD : FOLLOW_MOVE_KD;
             float p_term = 0.0f;
             if (abs_err > move_deadband)
             {
                 float wz_mag = move_kp * (abs_err - move_deadband);
                 p_term = (err > 0.0f) ? wz_mag : -wz_mag;
             }
-            float d_term = FOLLOW_MOVE_KD * follow_d_err_filt;
+            if (pure_trans)
+            {
+                const float cmd_dvx = chassis_cmd_recv.vx - vx_cmd_slew;
+                const float cmd_dvy = chassis_cmd_recv.vy - vy_cmd_slew;
+                const int decel_or_switch = ((vx_cmd_slew * cmd_dvx + vy_cmd_slew * cmd_dvy) < -1.0e6f);
+                if (decel_or_switch)
+                {
+                    /* 急刹或 90° 换向时快速衰减旧方向积分 (≈0.15s 归零), 防止上一段偏置污染下一段 */
+                    follow_i_term *= 0.96f;
+                    if (fabsf(follow_i_term) < 1.0f) follow_i_term = 0.0f;
+                }
+                else if (abs_err > move_deadband && abs_err < FOLLOW_TRANS_I_ERR_MAX)
+                {
+                    follow_i_term += FOLLOW_TRANS_KI * err * CHASSIS_LOOP_PERIOD_S;
+                    if (follow_i_term >  FOLLOW_TRANS_I_MAX) follow_i_term =  FOLLOW_TRANS_I_MAX;
+                    if (follow_i_term < -FOLLOW_TRANS_I_MAX) follow_i_term = -FOLLOW_TRANS_I_MAX;
+                }
+            }
+            else
+            {
+                follow_i_term *= 0.90f;
+                if (fabsf(follow_i_term) < 1.0f) follow_i_term = 0.0f;
+            }
+            float d_term = move_kd * follow_d_err_filt;
             if (d_term >  FOLLOW_MOVE_D_MAX) d_term =  FOLLOW_MOVE_D_MAX;
             if (d_term < -FOLLOW_MOVE_D_MAX) d_term = -FOLLOW_MOVE_D_MAX;
-            float fb_wz = CHASSIS_COMM_WZ_SIGN * (p_term + d_term);
-            float total_wz = ff_wz + fb_wz;
+            float bias_wz = 0.0f;
+            if (pure_trans && vx_cmd_slew > 0.0f)
+            {
+                bias_wz = -FOLLOW_VX_RIGHT_BIAS_GAIN * vx_cmd_slew;
+                if (bias_wz < -FOLLOW_VX_RIGHT_BIAS_MAX) bias_wz = -FOLLOW_VX_RIGHT_BIAS_MAX;
+            }
+            float fb_wz = CHASSIS_COMM_WZ_SIGN * (p_term + follow_i_term + d_term);
+            float total_wz = ff_wz + bias_wz + fb_wz;
             if (total_wz >  max_wz) total_wz =  max_wz;
             if (total_wz < -max_wz) total_wz = -max_wz;
             chassis_cmd_recv.wz = total_wz;
         }
         else
         {
-            /* 原地松杆静止: 滞回死区 + 最小起步转速, 防死区边缘蹭轮抖动 */
+            /* 原地松杆静止: 积分清零 + 滞回死区 + 最小起步转速, 防死区边缘蹭轮抖动 */
+            follow_i_term = 0.0f;
             const float enter_deg = 3.0f;   /* 偏角超过 ±3.0° 启动跟随 */
             const float exit_deg  = 1.2f;   /* 追进 ±1.2° 立即停转并关闭四轮 */
             const float kp        = 90.0f;  /* 90 × 10° = 900 -> 约 50°/s 干脆归正 */
@@ -530,23 +604,32 @@ void ChassisTask()
         float vx_target = chassis_cmd_recv.vx;
         float vy_target = chassis_cmd_recv.vy;
 
-        /* 跟随云台急转/出弯刹停时, 高速平移快压慢放让路, 把 100W 功率与轮速余量优先给转向与防甩尾 */
+        /* 跟随云台急转/出弯刹停时, 高速平移快压慢放让路; 纯四向平移不因正常锁头纠偏误砍速 */
         if (chassis_cmd_recv.chassis_mode == CHASSIS_FOLLOW_GIMBAL_YAW)
         {
-            const float abs_cmd_wz = fabsf(chassis_cmd_recv.wz);
-            const float abs_ff_wz  = fabsf(follow_ff_wz);
-            const float abs_wz     = (abs_cmd_wz > abs_ff_wz) ? abs_cmd_wz : abs_ff_wz;
-            const float abs_err    = fabsf(chassis_cmd_recv.offset_angle);
-            const float abs_rate   = fabsf(follow_d_err_filt);
-            const float t_wz   = (abs_wz   - FOLLOW_YIELD_WZ_START)   / (FOLLOW_YIELD_WZ_FULL   - FOLLOW_YIELD_WZ_START);
-            const float t_err  = (abs_err  - FOLLOW_YIELD_ERR_START)  / (FOLLOW_YIELD_ERR_FULL  - FOLLOW_YIELD_ERR_START);
-            const float t_rate = (abs_rate - FOLLOW_YIELD_RATE_START) / (FOLLOW_YIELD_RATE_FULL - FOLLOW_YIELD_RATE_START);
-            float t_req = (t_wz > t_err) ? t_wz : t_err;
-            if (t_rate > t_req) t_req = t_rate;
+            const float abs_err = fabsf(chassis_cmd_recv.offset_angle);
+            float t_req = 0.0f;
+            if (follow_turn_hold_s > 0.0f)
+            {
+                const float abs_cmd_wz = fabsf(chassis_cmd_recv.wz);
+                const float abs_ff_wz  = fabsf(follow_ff_wz);
+                const float abs_wz     = (abs_cmd_wz > abs_ff_wz) ? abs_cmd_wz : abs_ff_wz;
+                const float abs_rate   = fabsf(follow_d_err_filt);
+                const float t_wz   = (abs_wz   - FOLLOW_YIELD_WZ_START)   / (FOLLOW_YIELD_WZ_FULL   - FOLLOW_YIELD_WZ_START);
+                const float t_err  = (abs_err  - FOLLOW_YIELD_ERR_START)  / (FOLLOW_YIELD_ERR_FULL  - FOLLOW_YIELD_ERR_START);
+                const float t_rate = (abs_rate - FOLLOW_YIELD_RATE_START) / (FOLLOW_YIELD_RATE_FULL - FOLLOW_YIELD_RATE_START);
+                t_req = (t_wz > t_err) ? t_wz : t_err;
+                if (t_rate > t_req) t_req = t_rate;
+            }
+            else
+            {
+                t_req = (abs_err - FOLLOW_TRANS_YIELD_ERR_START) /
+                        (FOLLOW_TRANS_YIELD_ERR_FULL - FOLLOW_TRANS_YIELD_ERR_START);
+            }
             if (t_req < 0.0f) t_req = 0.0f;
             if (t_req > 1.0f) t_req = 1.0f;
 
-            /* 入弯/起甩立刻压速(快攻), 出弯回正后 0.40s 平缓释放, 避免出弯瞬间抢光 100W 削弱刹停力矩 */
+            /* 入弯/起甩立刻压速(快攻), 出弯回正后 0.50s 平缓释放 */
             if (t_req > follow_yield_t)
             {
                 follow_yield_t = t_req;
@@ -584,15 +667,18 @@ void ChassisTask()
             }
         }
 
-        /* 1) 平移 (vx, vy) 二维矢量同步斜坡, 保证斜向加减速不拐弯 */
+        /* 1) 平移 (vx, vy) 椭圆限幅二维矢量同步斜坡: 前后/左右轮缘抓地一致, 斜向加减速仍严格走直线 */
         const float dvx = vx_target - vx_cmd_slew;
         const float dvy = vy_target - vy_cmd_slew;
         const float v_dot = vx_cmd_slew * dvx + vy_cmd_slew * dvy;
-        const float v_step = ((v_dot < 0.0f) ? VX_DECEL_SLEW_PER_S : VX_ACCEL_SLEW_PER_S) * CHASSIS_LOOP_PERIOD_S;
-        const float v_dist = sqrtf(dvx * dvx + dvy * dvy);
-        if (v_dist > v_step && v_dist > 1e-6f)
+        const float ax_step = ((v_dot < 0.0f) ? VX_DECEL_SLEW_PER_S : VX_ACCEL_SLEW_PER_S) * CHASSIS_LOOP_PERIOD_S;
+        const float ay_step = ((v_dot < 0.0f) ? VY_DECEL_SLEW_PER_S : VY_ACCEL_SLEW_PER_S) * CHASSIS_LOOP_PERIOD_S;
+        const float nx = dvx / ax_step;
+        const float ny = dvy / ay_step;
+        const float n_dist = sqrtf(nx * nx + ny * ny);
+        if (n_dist > 1.0f)
         {
-            const float s = v_step / v_dist;
+            const float s = 1.0f / n_dist;
             vx_cmd_slew += dvx * s;
             vy_cmd_slew += dvy * s;
         }

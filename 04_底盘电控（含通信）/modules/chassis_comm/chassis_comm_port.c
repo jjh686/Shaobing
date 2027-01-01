@@ -265,8 +265,31 @@ void ChassisCommPortCommand(Chassis_Ctrl_Cmd_s *command, int motors_online)
         int16_t ch_vy = remote.sample.axes[0]; /* CH1 rocker_r_ */
         if (ch_vx > -40 && ch_vx < 40) ch_vx = 0;
         if (ch_vy > -40 && ch_vy < 40) ch_vy = 0;
-        command->vx = 65.0f * speed_scale * (float)ch_vx;
-        command->vy = 65.0f * speed_scale * (float)ch_vy;
+        /* 右摇杆四向十字轻度吸附 (±13.5° 内自动压零副轴串扰, 45° 斜推连续无跳变, 仅作用于手动模式) */
+        float fvx = (float)ch_vx;
+        float fvy = (float)ch_vy;
+        const float abs_vx = (fvx < 0.0f) ? -fvx : fvx;
+        const float abs_vy = (fvy < 0.0f) ? -fvy : fvy;
+        const float cross_snap_ratio = 0.24f; /* tan(13.5°) ≈ 0.24 */
+        if (abs_vx >= abs_vy) {
+            const float thr = cross_snap_ratio * abs_vx;
+            if (abs_vy <= thr) {
+                fvy = 0.0f;
+            } else {
+                const float remapped = (abs_vy - thr) / (1.0f - cross_snap_ratio);
+                fvy = (fvy > 0.0f) ? remapped : -remapped;
+            }
+        } else {
+            const float thr = cross_snap_ratio * abs_vy;
+            if (abs_vx <= thr) {
+                fvx = 0.0f;
+            } else {
+                const float remapped = (abs_vx - thr) / (1.0f - cross_snap_ratio);
+                fvx = (fvx > 0.0f) ? remapped : -remapped;
+            }
+        }
+        command->vx = 65.0f * speed_scale * fvx;
+        command->vy = 65.0f * speed_scale * fvy;
         command->offset_angle = read_yaw_offset_deg(cmd_now);
         command->chassis_speed_buff = speed_buff;
         if (sc == 2u) {
