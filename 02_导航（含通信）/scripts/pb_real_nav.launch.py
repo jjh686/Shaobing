@@ -240,6 +240,10 @@ def generate_launch_description():
             executable='chassis_node',
             name='chassis_comm',
             output='screen',
+            # Nav2 still publishes /cmd_vel.  The scanner is the only writer
+            # to /chassis_cmd_vel, so it can hold a zero command until the
+            # forward corridor has fresh, sufficient lidar evidence.
+            remappings=[('cmd_vel', '/chassis_cmd_vel')],
             parameters=[{
                 'connect': True,
                 'enabled': False,
