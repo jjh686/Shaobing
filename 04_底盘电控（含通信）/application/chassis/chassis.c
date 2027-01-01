@@ -34,8 +34,8 @@
  * 换算: 全向轮 OMNI_KX/KY ≈ 0.707, OMNI_KW ≈ 4.023 -> 等效轮速斜坡仍为 26000 / 45000 aps/s */
 #define VT_ACCEL_SLEW_APS_PER_S 26000.0f
 #define VT_DECEL_SLEW_APS_PER_S 45000.0f
-#define VX_ACCEL_SLEW_PER_S         48000.0f /* 前后平移加速斜坡 (≈31200 aps/s 轮速, 兼顾 250W 爆发力与抓地) */
-#define VY_ACCEL_SLEW_PER_S         40000.0f /* 左右横移加速斜坡 (按 OMNI_KX/OMNI_KY≈0.857 归一化, 与前后轮缘抓地一致防打滑) */
+#define VX_ACCEL_SLEW_PER_S         34000.0f /* 前后平移加速斜坡 (≈1.89 m/s², 压在光面瓷砖静摩擦圈内防打滑, 6m仅慢0.18s) */
+#define VY_ACCEL_SLEW_PER_S         32000.0f /* 左右横移加速斜坡 (兼顾1m换道爆发力与瓷砖抓地防打滑) */
 #define VX_DECEL_SLEW_PER_S         75000.0f /* 前后制动斜坡 (防全向轮抱死打滑, 配合全程电刹停得更短更直) */
 #define VY_DECEL_SLEW_PER_S         64000.0f /* 左右制动斜坡 (按 OMNI_KX/OMNI_KY 归一化, 防止横移急停甩头) */
 #define CHASSIS_BRAKE_STOP_APS        300.0f /* ref=0 时主动电刹至实测轮速 < 300 aps (~0.025m/s) 才停机, 消除断电溜车 */
@@ -53,8 +53,8 @@
 #define FOLLOW_YIELD_RATE_START       15.0f /* 主动转弯 |d(offset)/dt| 低于此不触发甩尾让路 (deg/s) */
 #define FOLLOW_YIELD_RATE_FULL        55.0f /* 主动转弯 |d(offset)/dt| 达到此时平移让路保刹停力矩 (deg/s) */
 #define FOLLOW_TURN_HOLD_S            0.45f /* 松开左摇杆后保持弯道防甩尾让路窗口 (s) */
-#define FOLLOW_TRANS_YIELD_ERR_START   7.0f /* 纯平移防单轮打滑锁死阈值: 平时 |off|<4° 零干预, >7° 温和让路拉回抓地 */
-#define FOLLOW_TRANS_YIELD_ERR_FULL   16.0f /* 纯平移安全满限速偏角 (deg) */
+#define FOLLOW_TRANS_YIELD_ERR_START   3.5f /* 纯平移防滑让路阈值: 平时 |off|<2° 零干预, >3.5° 温和收油助打滑轮重新咬地 */
+#define FOLLOW_TRANS_YIELD_ERR_FULL   12.0f /* 纯平移安全满限速偏角 (deg) */
 #define FOLLOW_YIELD_RELEASE_PER_S     2.0f /* 出弯让路释放速率 (1.0->0 约 0.50s, 等车尾锁正再弹射出弯) */
 #define FOLLOW_YIELD_V_MAX         43500.0f /* 满杆直行平移上限 (匹配 65.0*660=42900) */
 #define FOLLOW_YIELD_V_CAP_FULL    16500.0f /* 满杆急转弯速 (~0.90 m/s, 最小转弯直径 ~0.87m 紧贴 1m 桩距) */
@@ -69,8 +69,9 @@
 #define FOLLOW_TRANS_KP              165.0f /* 纯平移锁头比例增益 */
 #define FOLLOW_TRANS_KI               25.0f /* 纯平移锁头积分增益 cmd_wz / (deg*s), 温和消静差防积爆 */
 #define FOLLOW_TRANS_KD               22.0f /* 纯平移阻尼微分 cmd_wz / (deg/s) */
-#define FOLLOW_TRANS_I_MAX           250.0f /* 纯平移积分上限 (cmd_wz), 防止打滑或换向串扰 */
-#define FOLLOW_TRANS_I_ERR_MAX         7.0f /* 偏角超 7° 暂停积分防打滑/碰撞饱和 */
+#define FOLLOW_TRANS_I_MAX           140.0f /* 纯平移积分上限 (cmd_wz), 仅微调稳态静差防过冲残留 */
+#define FOLLOW_TRANS_I_ERR_MAX         2.5f /* 偏角 >=2.5° 暂停并衰减积分, 杜绝打滑瞬态积爆导致稳态卡偏 */
+#define FOLLOW_TRANS_WZ_MAX          900.0f /* 纯平移锁头 wz 上限 (≈52°/s, |off|<20° 生效), 防止打滑把单轮砸进 40k 死循环 */
 #define FOLLOW_VX_RIGHT_BIAS_GAIN   0.0060f /* 前进起步/巡航右偏前馈 (仅 vx>0 生效, 倒车为 0 防往右推头触发左偏) */
 #define FOLLOW_VX_RIGHT_BIAS_MAX     280.0f /* 抗右偏前馈上限 (cmd_wz) */
 #define FOLLOW_MOVE_D_TAU_S          0.022f /* 微分一阶低通时间常数 22ms (截止 ~7.2Hz) */
@@ -242,17 +243,17 @@ static void MecanumCalculate()
 /* ---------------- 单轮增益与机械对称配平 ----------------
  * 四轮增益保持 1.000f 以确保旋转项 w 严格 1:1 对称、不恶化起步锁头;
  * 实拍左前(LF)/右后(RB)轮组距X轴比RF/LB更靠外, 在光滑地砖上造成前进微右偏/倒车微左偏:
- * 1) 稳态配平 CHASSIS_VX_TO_VY_TRIM = -0.085f (-0.06 略欠, -0.12 匀速反偏, 取中点零偏);
- * 2) 起步加速瞬态配平 CHASSIS_AX_TO_VY_TRIM = -0.045f (仅加速阶段按 vx_cmd_slew 微分平滑生效,
- *    进匀速/刹车/小陀螺自动归零, 静止受 18%|vx| 限幅不抽动);
- * 后续若拆改机械实现四轮镜像对称, 将两个 TRIM 改回 0.0f 即可.
+ * 1) 稳态配平 CHASSIS_VX_TO_VY_TRIM = -0.072f (-0.06 略欠, -0.085 略过, 取精确中点零偏);
+ * 2) 加速瞬态侧向配平 CHASSIS_AX_TO_VY_TRIM 关闭 (0.0f): 实测 -0.045 造成起步 2 倍轮速差,
+ *    在光面瓷砖上触发 RF/LB 突破静摩擦空转 (-95°/s 打滑), 关闭后配合 34k 斜坡防滑直出;
+ * 后续若拆改机械实现四轮镜像对称, 将 CHASSIS_VX_TO_VY_TRIM 改回 0.0f 即可.
  */
 #define LF_COMP                  1.000f   // 左前
 #define RF_COMP                  1.000f   // 右前
 #define LB_COMP                  1.000f   // 左后
 #define RB_COMP                  1.000f   // 右后
-#define CHASSIS_VX_TO_VY_TRIM  (-0.085f)  // 匀速直行配平: 前进左补 / 倒车右补
-#define CHASSIS_AX_TO_VY_TRIM  (-0.045f)  // 起步加速瞬态侧向配平 (s)
+#define CHASSIS_VX_TO_VY_TRIM  (-0.072f)  // 匀速直行配平: 前进左补 / 倒车右补
+#define CHASSIS_AX_TO_VY_TRIM   (0.0f)    // 起步加速瞬态侧向配平关闭 (防破坏光面抓地对称性)
 #define CHASSIS_AX_VY_TRIM_TAU_S 0.040f   // 加速度一阶低通时间常数 40ms
 #define CHASSIS_AX_VY_TRIM_MAX  2200.0f   // 起步瞬态配平上限 (cmd_vy)
 #define CHASSIS_AX_VY_RATIO_MAX  0.18f    // 起步瞬态配平不超过当前 |vx| 的 18%, 防静止抽动
@@ -555,6 +556,12 @@ void ChassisTask()
                     if (follow_i_term >  FOLLOW_TRANS_I_MAX) follow_i_term =  FOLLOW_TRANS_I_MAX;
                     if (follow_i_term < -FOLLOW_TRANS_I_MAX) follow_i_term = -FOLLOW_TRANS_I_MAX;
                 }
+                else if (abs_err >= FOLLOW_TRANS_I_ERR_MAX)
+                {
+                    /* 打滑/瞬态偏角 >=2.5° 快速衰减积分, 杜绝回正后残留积分把稳态顶偏 */
+                    follow_i_term *= 0.94f;
+                    if (fabsf(follow_i_term) < 1.0f) follow_i_term = 0.0f;
+                }
             }
             else
             {
@@ -572,8 +579,11 @@ void ChassisTask()
             }
             float fb_wz = CHASSIS_COMM_WZ_SIGN * (p_term + follow_i_term + d_term);
             float total_wz = ff_wz + bias_wz + fb_wz;
-            if (total_wz >  max_wz) total_wz =  max_wz;
-            if (total_wz < -max_wz) total_wz = -max_wz;
+            const float wz_lim = (pure_trans && abs_err < 20.0f && FOLLOW_TRANS_WZ_MAX < max_wz)
+                                     ? FOLLOW_TRANS_WZ_MAX
+                                     : max_wz;
+            if (total_wz >  wz_lim) total_wz =  wz_lim;
+            if (total_wz < -wz_lim) total_wz = -wz_lim;
             chassis_cmd_recv.wz = total_wz;
         }
         else
