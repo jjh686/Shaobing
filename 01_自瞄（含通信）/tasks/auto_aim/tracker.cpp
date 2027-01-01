@@ -28,6 +28,8 @@ Tracker::Tracker(const std::string & config_path, Solver & solver)
 
 std::string Tracker::state() const { return state_; }
 
+int Tracker::temp_lost_count() const { return temp_lost_count_; }
+
 void Tracker::set_enemy_color(Color color)
 {
   if (color == enemy_color_) return;

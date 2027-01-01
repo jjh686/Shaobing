@@ -20,6 +20,7 @@ public:
   Tracker(const std::string & config_path, Solver & solver);
 
   std::string state() const;
+  int temp_lost_count() const;
 
   // Call from the same thread as track(); changing color discards the old track.
   void set_enemy_color(Color color);

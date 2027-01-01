@@ -330,6 +330,15 @@ bool Target::convergened()
   return is_converged_;
 }
 
+bool Target::spin_ready(double max_p_a, double max_p_w) const
+{
+  if (!jumped || update_count_ < 12 || diverged()) return false;
+  if (ekf_.P.rows() < 8 || ekf_.P.cols() < 8) return false;
+  const double p_a = ekf_.P(6, 6);
+  const double p_w = ekf_.P(7, 7);
+  return std::isfinite(p_a) && std::isfinite(p_w) && p_a <= max_p_a && p_w <= max_p_w;
+}
+
 // 计算出装甲板中心的坐标（考虑长短轴）
 Eigen::Vector3d Target::h_armor_xyz(const Eigen::VectorXd & x, int id) const
 {

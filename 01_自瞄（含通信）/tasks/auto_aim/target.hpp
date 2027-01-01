@@ -43,6 +43,8 @@ public:
   bool diverged() const;
 
   bool convergened();
+  // 旋转靶高置信收敛判定：至少完成 1 次切板且角度/转速协方差收敛，用于拦截重锁首发射偏与保护短盲区过门
+  bool spin_ready(double max_p_a = 0.025, double max_p_w = 0.30) const;
 
   bool isinit = false;
 

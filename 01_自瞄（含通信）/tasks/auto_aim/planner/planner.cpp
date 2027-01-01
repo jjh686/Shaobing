@@ -68,6 +68,9 @@ Plan Planner::plan(Target target, double bullet_speed)
   }
   const bool use_center_aim = should_center_aim(target, initial_armors, center_aim_active_);
   center_aim_active_ = use_center_aim;
+  // 在叠加 fly_time 预测前记录进入 Planner 时的 EKF 收敛度（此时仅含 ~80ms 链路+延迟外推，
+  // 收敛稳态 P_a≈0.010~0.027、P_w≈0.35~0.42；刚重锁或长盲区扰动时 jumped=false 或 P_w>0.65）。
+  const bool center_spin_converged = use_center_aim && target.spin_ready(0.045, 0.65);
 
   double fly_dist = 0.0;
   double fly_z = 0.0;
@@ -159,10 +162,10 @@ Plan Planner::plan(Target target, double bullet_speed)
   const bool is_spinning = (impact_spin_rate >= spin_select_speed_);
   bool facing_ok = false;
   if (use_center_aim) {
-    // 中心候靶模式：枪口稳守圆心正前方（无切板跳变与动态滞后），仅在经 center_fire_time_offset_
-    // 校准后的预测命中时刻正脸过门窄窗内开火（负值推迟开火，正值提前开火）。
+    // 中心候靶模式：枪口稳守圆心正前方（无切板跳变与动态滞后），仅在严格满足 EKF 收敛门控且
+    // 经 center_fire_time_offset_ 校准后的预测命中时刻正脸过门窄窗内开火（负值推迟、正值提前）。
     double min_abs_delta = std::abs(center_aim.delta_angle);
-    if (std::abs(center_fire_time_offset_) > 1e-6) {
+    if (center_spin_converged && std::abs(center_fire_time_offset_) > 1e-6) {
       impact_target.predict(center_fire_time_offset_);
       const auto fire_armors = impact_target.armor_xyza_list();
       const Eigen::VectorXd fire_x = impact_target.ekf_x();
@@ -179,7 +182,7 @@ Plan Planner::plan(Target target, double bullet_speed)
         }
       }
     }
-    facing_ok = min_abs_delta <= center_fire_angle_;
+    facing_ok = center_spin_converged && (min_abs_delta <= center_fire_angle_);
   } else {
     const double max_facing_rad = is_spinning ? max_fire_armor_angle_ : kStaticMaxFacingAngleRad;
     facing_ok = std::abs(center_aim.delta_angle) <= max_facing_rad;
