@@ -459,11 +459,11 @@ int main(int argc, char * argv[]) try
         io::VisionToGimbal tx{};
         if (ruling.send_auto_aim) {
           scan_active = false;
-          // 旋转靶在已严格收敛(jumped + 低 P_a/P_w)时，允许极短时 temp_lost(<=18帧≈180ms)
-          // 跨过 +30° 单灯条遮挡阴影照常过门击发；超过 180ms 或非旋转目标仍严格要求 tracking。
+          // 旋转靶在已严格收敛(jumped + 低 P_a/P_w)时，允许短时 temp_lost(<=35帧≈350ms)
+          // 跨过击中后灯条蓝白闪/熄灭盲区(实测 250~310ms)照常过门击发；超过 350ms 或非旋转目标仍严格要求 tracking。
           const bool spin_short_bridge =
             !targets.empty() && (tracker_state == "temp_lost") &&
-            (tracker.temp_lost_count() <= 18) && targets.front().spin_ready() &&
+            (tracker.temp_lost_count() <= 35) && targets.front().spin_ready() &&
             (std::abs(targets.front().ekf_x()[7]) >= 1.2);
           const bool fire_allowed =
             auto_fire_enabled && ((tracker_state == "tracking") || spin_short_bridge) &&
