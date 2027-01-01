@@ -80,9 +80,9 @@ Plan Planner::plan(Target target, double bullet_speed)
   }
   const bool use_center_aim = should_center_aim(target, initial_armors, center_aim_active_);
   center_aim_active_ = use_center_aim;
-  // 在叠加 fly_time 预测前记录进入 Planner 时的 EKF 收敛度（此时仅含 ~80ms 链路+延迟外推，
-  // 收敛稳态 P_a≈0.010~0.027、P_w≈0.35~0.42；刚重锁或长盲区扰动时 jumped=false 或 P_w>0.65）。
-  const bool center_spin_converged = use_center_aim && target.spin_ready(0.045, 0.65);
+  // 在叠加 fly_time 预测前记录进入 Planner 时的 EKF 收敛度（此时已含 ~80ms 链路+延迟外推；
+  // 匹配 35 帧击中闪灯盲区开环增长上限 P_a<=0.105、P_w<=0.65，刚重锁未切板或 P_w 初值 25 仍严格拦截）。
+  const bool center_spin_converged = use_center_aim && target.spin_ready(0.105, 0.65);
 
   double fly_dist = 0.0;
   double fly_z = 0.0;
