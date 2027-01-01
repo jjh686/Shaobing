@@ -6,7 +6,10 @@ from pathlib import Path
 import yaml
 
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from rm_live_nav.geometry import validate_mounting
 
 
@@ -64,6 +67,10 @@ def generate_launch_description():
     cfg_file.close()
 
     return LaunchDescription([
+        DeclareLaunchArgument(
+            'gimbal_scan_enabled',
+            default_value='false',
+            description='Enable path-triggered right-side gimbal scan control.'),
         Node(
             package='livox_ros_driver2',
             executable='livox_ros_driver2_node',
@@ -249,7 +256,17 @@ def generate_launch_description():
                 'require_gimbal_state': True,
                 'require_pitch_joint': False,
                 'gimbal_state_timeout_ms': 400,
-                'sp_proxy_enabled': False,
+                'sp_proxy_enabled': True,
+            }],
+        ),
+        Node(
+            package='rm_live_nav',
+            executable='gimbal_scanner',
+            name='gimbal_scanner',
+            output='screen',
+            parameters=[{
+                'enabled': ParameterValue(
+                    LaunchConfiguration('gimbal_scan_enabled'), value_type=bool),
             }],
         ),
     ])

@@ -1,7 +1,7 @@
 # 当前入口：固定 / 动态云台，实时建图与自主探索
 
 新测试步骤见 [实时建图与自主探索测试](docs/实时建图与自主探索测试-20261121.md)，安装数据填写方式见 [雷达安装测量表](docs/雷达安装测量表-20261121.md)。
-动态云台（雷达随云台转动）与航点导航说明见 [动态云台与航点导航](docs/动态云台与航点导航-20261214.md)。
+动态云台（雷达随云台转动）与航点导航说明见 [动态云台与航点导航](docs/动态云台与航点导航-20261214.md)。路线驱动的右侧盲区云台扫描见 [导航路线盲区云台扫描](docs/导航路线盲区云台扫描-20270101.md)。
 看板逐点发送 `NavigateToPose` 与动态避障接线见 [看板逐点导航与动态避障](docs/看板逐点导航与动态避障-20270101.md)。
 
 ```bash
@@ -43,7 +43,7 @@ bash scripts/nav_stop.sh
 
 - 启动脚本通过 `scripts/local_env.sh` 定位仓库和 `~/.cache/rm_sentry_nav` 运行缓存，不再写死家目录里的脚本路径。
 - 静态地图固定为 `local/maps/20261229_192928`，安装参数为 `local/live_mounting.yaml`，Nav2/地形参数读取 `local/pb_real_nav2.yaml`（MPPI `Omni`、`CostCritic.cost_weight: 18.0`、`min_obstacle_intensity: 0.12`、`decayTime: 3.0`、`clearDyObs: false`）。
-- 底盘通信默认 `max_linear_speed: 1.0`、`max_angular_speed: 2.8`、`sp_proxy_enabled: False`；`enabled` 初始为 `false`，需要显式调用节点服务 `/set_enabled` 使能，并在结束时调用 `/set_enabled`（`data: false`）关闭使能。`/chassis_comm` 是诊断里的节点全名，不是服务命名空间；可用 `ros2 service list | grep -E '/(set_enabled|chassis_comm)'` 核对。
+- 底盘通信默认 `max_linear_speed: 1.0`、`max_angular_speed: 2.8`、`sp_proxy_enabled: True`（只发布 SP 虚拟串口，不代表自动驾驶/云台被接管）；`enabled` 初始为 `false`，需要显式调用节点服务 `/set_enabled` 使能，并在结束时调用 `/set_enabled`（`data: false`）关闭使能。`/chassis_comm` 是诊断里的节点全名，不是服务命名空间；可用 `ros2 service list | grep -E '/(set_enabled|chassis_comm)'` 核对。
 - 2026-12-31 实车验证：仓库入口的自动重定位得到 `score=0.506 / inliers=73.3%`（`(0.513, 0.353, 243.0°)`），与地图墙体对齐；短距离 `NavigateToPose` 目标实测 `SUCCEEDED`，导航路径约 `0.59 m`，地图位移 `0.609 m`（里程计位移 `0.605 m`），终点误差 `0.013 m`，期间底盘 `feedback_status=75`、`fault_mask=0`、`stop_recovery_count=0`。注意 `goal_checker.xy_goal_tolerance=0.20 m`，控制器在剩余约 `0.17 m` 时即判定到达并撤掉指令，车体随后靠惯性滑行；终点精度受速度与地面摩擦影响，需要精确停位时应收紧该容差。
 - 自动重定位结果写入 `/tmp/auto_relocalize.log`，对齐叠加图写入 `/tmp/auto_relocalize_verify.png`。
 - 2027-01-01 定位防漂移加固：`auto_relocalize.py` 不再只看软得分，而是对最强 8 个候选按“近墙内点率 - 平均距离 + 占据一致率 - 未知区域”重新细化排序；`quality < 0.30`、`inliers < 40%`、`mean > 0.45 m`、`occupied < 20%` 或与不同位姿次优解的 `quality margin < 0.02` 时只保存叠加图并打印 `REJECTED_INITIALPOSE`，不发布 `/initialpose`。`small_gicp_relocalization` 现在先等待有效初值才运行，并把 `max_dist_sq` 收紧到 `0.25`、迭代上限提到 30；每次更新检查对应率（≥50%）、15 cm 内点率（≥35%）、最近邻中位误差（≤0.195 m）和单步变化（≤0.40 m、≤5°），不满足就保留上次有效 `map→odom`，日志打印 `GICP ACCEPTED/REJECTED` 的具体指标。原地实车验证：自动定位得到 `(0.413, 0.103, 222.3°)`、`quality=0.524 / inliers=53.7% / mean=0.370 m / margin=0.051`，首次 GICP 修正 `0.323 m / 1.20°` 后进入稳定状态，连续日志为 `corr=99.9% / near15≈98.7% / median≈0.076 m`，后续步长仅约 `0.001–0.003 m / ≤0.05°`，连续 6 s 无拒绝；静止采样 `map→base_footprint` 约在 `x=0.413–0.424 m, y=0.062–0.069 m, yaw=222.3–222.6°` 内小幅抖动。
