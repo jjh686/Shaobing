@@ -246,14 +246,28 @@ void Target::update_ypda(const Armor & armor, int id)
   auto center_yaw = std::atan2(armor.xyz_in_world[1], armor.xyz_in_world[0]);
   auto delta_angle = tools::limit_rad(armor.ypr_in_world[0] - center_yaw);
   // 恢复 yaw/pitch 观测方差原值 4e-3，大倾角(>28.6°)仅适度放大距离方差防拽歪圆心；
-  // 正常帧保持 angle_r 原始值以收敛自转角速度 w，若已锁定(>5帧)且单帧朝向突变 >30°
-  //（竖直板/单灯条翻号野值）则临时放大该帧 angle_r 跳过坏朝向，仍照常吸收精准方位角位置观测。
+  // 正常帧保持 angle_r 原始值以收敛自转角速度 w 与低协方差 P_a；
+  // 已锁定多板旋转目标(jumped && update_count_>=12 && |w|>=1.2)时，对相对预测偏离 8°~16° 的
+  // 近竖直板翻号/偏置做平滑二次膨胀，超过 16° 直接拉至 10.0 拒收坏朝向，彻底杜绝“温水煮青蛙”
+  // 把自转角速度 w 刹停并转嫁成假横移线速度 vy；非旋转目标仍保持 >30° 保护，零副作用。
   const double oblique = std::max(0.0, std::abs(delta_angle) - 0.50);
   const double dist_r = log(std::abs(delta_angle) + 1) + 1 + 2.0 * oblique * oblique;
   double angle_r = log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2;
   const double pred_angle = tools::limit_rad(ekf_.x[6] + id * 2 * CV_PI / armor_num_);
   const double angle_innov = std::abs(tools::limit_rad(armor.ypr_in_world[0] - pred_angle));
-  if (update_count_ > 5 && angle_innov > 30.0 / 57.2957795) {
+  const bool spin_locked =
+    (name != ArmorName::outpost && name != ArmorName::base) && jumped && update_count_ >= 12 &&
+    ekf_.x.size() >= 8 && std::isfinite(ekf_.x[7]) && std::abs(ekf_.x[7]) >= 1.2;
+  if (spin_locked) {
+    constexpr double kSpinHuberRad = 8.0 / 57.2957795;
+    constexpr double kSpinGateRad = 16.0 / 57.2957795;
+    if (angle_innov > kSpinGateRad) {
+      angle_r = 10.0;
+    } else if (angle_innov > kSpinHuberRad) {
+      const double excess = angle_innov - kSpinHuberRad;
+      angle_r += 25.0 * excess * excess;
+    }
+  } else if (update_count_ > 5 && angle_innov > 30.0 / 57.2957795) {
     angle_r = 10.0;
   }
   Eigen::VectorXd R_dig{{4e-3, 4e-3, dist_r, angle_r}};
