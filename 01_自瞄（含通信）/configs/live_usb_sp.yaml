@@ -47,7 +47,7 @@ max_fire_armor_angle: 26 # degree (追板模式正脸开火窗口：|delta_angle
 spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺选板与正脸窗口开火)
 center_aim_speed: 1.5 # rad/s (旋转靶中心候靶阈值：|w| 达此值锁圆心正前方打正脸，彻底消除云台锯齿滞后；设 99 可切回旧追板模式)
 center_fire_angle: 6.0 # degree (中心候靶正脸开火半窗：预测命中时刻 |delta_impact| <= 此值发 mode=2，±6° 在 0.48 转/秒下约 69ms 窗口)
-center_fire_time_offset: -0.140 # s (中心候靶过门时机精调：负值推迟开火、正值提前开火；24fps 实测 7 发均偏早 84~185ms，推迟 140ms 居中；现场可按 ±0.015 微调)
+center_fire_time_offset: -0.095 # s (中心候靶过门时机精调：负值推迟、正值提前；-0.140 实测中位提前 151ms 偏晚 ~44ms，回调至 -0.095 对齐理想 195ms；现场可按 ±0.010 微调)
 armor_pitch_deg: 10 # degree (60x60 靶近竖直，5° 实测会诱发单帧翻号，10° 兼顾防翻号与低仰角；标准 15° 实车装甲板可改回 15)
 decision_speed: 8 # rad/s
 high_speed_delay_time: 0.070 # s (原 0.035 -> 0.100 过冲 -> 回调 0.070；旋转靶可按 ±0.010 微调)
