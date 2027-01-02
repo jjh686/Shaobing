@@ -44,18 +44,6 @@ Planner::Planner(const std::string & config_path)
     (yaml["center_fire_angle"] ? yaml["center_fire_angle"].as<double>() : 6.0) / 57.2957795;
   center_fire_time_offset_ =
     yaml["center_fire_time_offset"] ? yaml["center_fire_time_offset"].as<double>() : 0.0;
-  center_fire_half_window_time_ =
-    yaml["center_fire_half_window_time"] ? yaml["center_fire_half_window_time"].as<double>() : 0.0;
-  center_fire_min_angle_ =
-    (yaml["center_fire_min_angle"] ? yaml["center_fire_min_angle"].as<double>() : 3.0) /
-    57.2957795;
-  center_fire_max_angle_ =
-    (yaml["center_fire_max_angle"] ? yaml["center_fire_max_angle"].as<double>() : 10.0) /
-    57.2957795;
-  center_fire_debounce_time_ =
-    yaml["center_fire_debounce_time"] ? yaml["center_fire_debounce_time"].as<double>() : 0.012;
-  center_fire_speed_gain_ =
-    yaml["center_fire_speed_gain"] ? yaml["center_fire_speed_gain"].as<double>() : 0.0;
   decision_speed_ = tools::read<double>(yaml, "decision_speed");
   high_speed_delay_time_ = tools::read<double>(yaml, "high_speed_delay_time");
   low_speed_delay_time_ = tools::read<double>(yaml, "low_speed_delay_time");
@@ -80,9 +68,9 @@ Plan Planner::plan(Target target, double bullet_speed)
   }
   const bool use_center_aim = should_center_aim(target, initial_armors, center_aim_active_);
   center_aim_active_ = use_center_aim;
-  // 在叠加 fly_time 预测前记录进入 Planner 时的 EKF 收敛度（此时已含 ~80ms 链路+延迟外推；
-  // 匹配 35 帧击中闪灯盲区开环增长上限 P_a<=0.105、P_w<=0.65，刚重锁未切板或 P_w 初值 25 仍严格拦截）。
-  const bool center_spin_converged = use_center_aim && target.spin_ready(0.105, 0.65);
+  // 在叠加 fly_time 预测前记录进入 Planner 时的 EKF 收敛度（此时仅含 ~80ms 链路+延迟外推，
+  // 收敛稳态 P_a≈0.010~0.027、P_w≈0.35~0.42；刚重锁或长盲区扰动时 jumped=false 或 P_w>0.65）。
+  const bool center_spin_converged = use_center_aim && target.spin_ready(0.045, 0.65);
 
   double fly_dist = 0.0;
   double fly_z = 0.0;
@@ -175,23 +163,10 @@ Plan Planner::plan(Target target, double bullet_speed)
   bool facing_ok = false;
   if (use_center_aim) {
     // 中心候靶模式：枪口稳守圆心正前方（无切板跳变与动态滞后），仅在严格满足 EKF 收敛门控且
-    // 经时间偏移校准后的预测命中时刻正脸过门窄窗内开火（负值推迟、正值提前）。
-    // 启用 center_fire_half_window_time_ 时按恒定时间半窗自适应缩放角度，并自动扣除窗口前沿+消抖偏置。
-    const double spin_abs = std::max(0.1, impact_spin_rate);
-    double fire_half_angle = center_fire_angle_;
-    double effective_time_offset = center_fire_time_offset_;
-    if (center_fire_half_window_time_ > 1e-6) {
-      fire_half_angle = std::clamp(
-        spin_abs * center_fire_half_window_time_, center_fire_min_angle_, center_fire_max_angle_);
-      const double leading_edge_bias =
-        std::max(0.0, fire_half_angle / spin_abs - center_fire_debounce_time_);
-      effective_time_offset =
-        center_fire_time_offset_ - leading_edge_bias +
-        center_fire_speed_gain_ * (impact_spin_rate - 2.8);
-    }
+    // 经 center_fire_time_offset_ 校准后的预测命中时刻正脸过门窄窗内开火（负值推迟、正值提前）。
     double min_abs_delta = std::abs(center_aim.delta_angle);
-    if (center_spin_converged && std::abs(effective_time_offset) > 1e-6) {
-      impact_target.predict(effective_time_offset);
+    if (center_spin_converged && std::abs(center_fire_time_offset_) > 1e-6) {
+      impact_target.predict(center_fire_time_offset_);
       const auto fire_armors = impact_target.armor_xyza_list();
       const Eigen::VectorXd fire_x = impact_target.ekf_x();
       if (
@@ -207,7 +182,7 @@ Plan Planner::plan(Target target, double bullet_speed)
         }
       }
     }
-    facing_ok = center_spin_converged && (min_abs_delta <= fire_half_angle);
+    facing_ok = center_spin_converged && (min_abs_delta <= center_fire_angle_);
   } else {
     const double max_facing_rad = is_spinning ? max_fire_armor_angle_ : kStaticMaxFacingAngleRad;
     facing_ok = std::abs(center_aim.delta_angle) <= max_facing_rad;
