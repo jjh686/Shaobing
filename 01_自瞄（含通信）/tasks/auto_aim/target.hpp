@@ -54,6 +54,7 @@ private:
   int armor_num_ = 0;
   int switch_count_;
   int update_count_;
+  int bad_angle_streak_ = 0;
 
   bool is_switch_, is_converged_;
 

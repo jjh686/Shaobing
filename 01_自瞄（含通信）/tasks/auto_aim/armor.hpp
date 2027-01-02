@@ -105,6 +105,8 @@ struct Armor
   Eigen::Vector3d ypd_in_world;   // 球坐标系
 
   double yaw_raw;  // rad
+  double yaw_alt = 0.0;  // rad (SOLVEPNP_IPPE 第二镜像候选解)
+  bool has_yaw_alt = false;
 
   Armor(const Lightbar & left, const Lightbar & right);
   Armor(

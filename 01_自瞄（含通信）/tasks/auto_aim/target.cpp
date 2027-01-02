@@ -102,19 +102,24 @@ void Target::predict(double dt)
     v_z = 0.05; // 前哨站垂直固定，严控垂向漂移
     v2 = 0.1;   // 前哨站角加速度方差
   } else {
-    v1 = 36;    // 保持水平线加速度过程噪声原值 36（80 在旋转靶切板时易诱发假横移速度尖峰）
+    const bool spin_locked =
+      (name != ArmorName::base) && jumped && update_count_ >= 12 &&
+      ekf_.x.size() >= 8 && std::isfinite(ekf_.x[7]) && std::abs(ekf_.x[7]) >= 1.2;
+    v1 = 16;    // 保持水平加速度过程噪声 16(σ=4m/s²)，兼顾运动步兵机动并压制假 vx/vy 漂移
     v_z = 0.05; // 垂向(z/vz)与水平解耦：地面车无 6m/s² 垂直猛跳，强平滑板高差/转轴微倾且 0.85s 内仍可跟上 20cm 台阶/斜坡
-    v2 = 36;    // 收紧角加速度过程噪声(400->100->36, σ≈6 rad/s²)，抑制单帧 PnP 朝向抖动导致的 w 锯齿波动
+    // 静止/起转阶段(未 spin_locked)给高角加速度噪声 80，让 w 第一时间吸收起转角加速度而不转嫁成假 vy 飞框；
+    // 一旦进入稳态旋转(spin_locked)切回 10，保持稳态 w 丝滑无锯齿。
+    v2 = spin_locked ? 10.0 : 80.0;
   }
   auto a = dt * dt * dt * dt / 4;
   auto b = dt * dt * dt / 2;
   auto c = dt * dt;
-  // 给普通目标几何参数 (r, l, h) 注入极小持续过程噪声，防止初锁估歪后协方差归零永久锁死；
+  // 给普通目标几何参数 (r, l, h) 注入适度持续过程噪声，防止初锁估歪后协方差归零长期卡死；
   // 前哨站/基地几何固定仍保持 0。垂向高低差 h 进一步收紧至 2e-6，抑制切板周期性上下晃动。
   const bool fixed_geometry = (name == ArmorName::outpost || name == ArmorName::base);
   const double abs_dt = std::max(0.0, dt);
-  const double q_r = fixed_geometry ? 0.0 : (2e-5 * abs_dt);
-  const double q_l = fixed_geometry ? 0.0 : (1e-5 * abs_dt);
+  const double q_r = fixed_geometry ? 0.0 : (5e-5 * abs_dt);
+  const double q_l = fixed_geometry ? 0.0 : (2e-5 * abs_dt);
   const double q_h = fixed_geometry ? 0.0 : (2e-6 * abs_dt);
   // 预测过程噪声偏差的方差
   // clang-format off
@@ -176,9 +181,13 @@ bool Target::update(const Armor & armor)
   Target candidate = *this;
   candidate.update_candidate(armor);
   if (!candidate.ekf_.x.allFinite() || !candidate.ekf_.P.allFinite() || candidate.diverged()) {
+    if (candidate.bad_angle_streak_ >= 25) {
+      bad_angle_streak_ = candidate.bad_angle_streak_;
+    }
     tools::logger()->debug(
-      "[Target] Rejected observation: id={}, r1={:.3f}, r2={:.3f}; keeping prediction",
-      candidate.last_id, candidate.ekf_.x[8], candidate.ekf_.x[8] + candidate.ekf_.x[9]);
+      "[Target] Rejected observation: id={}, r1={:.3f}, r2={:.3f}, bad_streak={}; keeping prediction",
+      candidate.last_id, candidate.ekf_.x[8], candidate.ekf_.x[8] + candidate.ekf_.x[9],
+      candidate.bad_angle_streak_);
     return false;
   }
 
@@ -225,6 +234,10 @@ void Target::update_candidate(const Armor & armor)
     }
   }
 
+  const bool was_spin_locked =
+    (name != ArmorName::outpost && name != ArmorName::base) && jumped && update_count_ >= 12 &&
+    ekf_.x.size() >= 8 && std::isfinite(ekf_.x[7]) && std::abs(ekf_.x[7]) >= 1.2;
+
   if (id != 0) jumped = true;
 
   if (id != last_id) {
@@ -233,7 +246,18 @@ void Target::update_candidate(const Armor & armor)
     is_switch_ = false;
   }
 
-  if (is_switch_) switch_count_++;
+  if (is_switch_) {
+    switch_count_++;
+    // 未锁自转阶段首次发生切板（纯平移目标绝不触发）：立刻唤醒 P(w)/P(r) 并衰减起转初期残留的假横移速度 vx/vy，
+    // 将“从静止突然起转”时的绿框飞出幅度从 ~32cm 压到 <5cm，0.46s 内一步锁稳。
+    if (!was_spin_locked && name != ArmorName::outpost && name != ArmorName::base &&
+        ekf_.x.size() >= 9 && ekf_.P.rows() >= 9 && ekf_.P.cols() >= 9) {
+      ekf_.P(7, 7) = std::max(ekf_.P(7, 7), 16.0);
+      ekf_.P(8, 8) = std::max(ekf_.P(8, 8), 0.01);
+      ekf_.x[1] *= 0.25;
+      ekf_.x[3] *= 0.25;
+    }
+  }
 
   last_id = id;
   update_count_++;
@@ -247,20 +271,52 @@ void Target::update_ypda(const Armor & armor, int id)
   Eigen::MatrixXd H = h_jacobian(ekf_.x, id);
   // Eigen::VectorXd R_dig{{4e-3, 4e-3, 1, 9e-2}};
   auto center_yaw = std::atan2(armor.xyz_in_world[1], armor.xyz_in_world[0]);
-  auto delta_angle = tools::limit_rad(armor.ypr_in_world[0] - center_yaw);
-  // 恢复 yaw/pitch 观测方差原值 4e-3，大倾角(>28.6°)仅适度放大距离方差防拽歪圆心；
-  // 正常帧保持 angle_r 原始值以收敛自转角速度 w 与低协方差 P_a；
-  // 已锁定多板旋转目标(jumped && update_count_>=12 && |w|>=1.2)时，对相对预测偏离 8°~16° 的
-  // 近竖直板翻号/偏置做平滑二次膨胀，超过 16° 直接拉至 10.0 拒收坏朝向，彻底杜绝“温水煮青蛙”
-  // 把自转角速度 w 刹停并转嫁成假横移线速度 vy；非旋转目标仍保持 >30° 保护，零副作用。
-  const double oblique = std::max(0.0, std::abs(delta_angle) - 0.50);
-  const double dist_r = log(std::abs(delta_angle) + 1) + 1 + 2.0 * oblique * oblique;
-  double angle_r = log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2;
   const double pred_angle = tools::limit_rad(ekf_.x[6] + id * 2 * CV_PI / armor_num_);
-  const double angle_innov = std::abs(tools::limit_rad(armor.ypr_in_world[0] - pred_angle));
   const bool spin_locked =
     (name != ArmorName::outpost && name != ArmorName::base) && jumped && update_count_ >= 12 &&
     ekf_.x.size() >= 8 && std::isfinite(ekf_.x[7]) && std::abs(ekf_.x[7]) >= 1.2;
+
+  // 近竖直小装甲板在 3~4m 处存在平面透视镜像(Necker)双解歧义：
+  // 1) 已建立多板自转跟踪(spin_locked)时，从 optimize_yaw / IPPE主解 / IPPE镜像解 中选与先验最连贯的分支；
+  // 2) 初锁阶段(update_count_ >= 3)若 optimize_yaw 突跳 >20° 而 IPPE 主解在 15° 内，则回退 IPPE 主解防带偏初值。
+  double chosen_yaw = armor.ypr_in_world[0];
+  double angle_innov = std::abs(tools::limit_rad(chosen_yaw - pred_angle));
+  if (spin_locked) {
+    auto try_candidate = [&](double cand) {
+      if (!std::isfinite(cand)) return;
+      const double innov = std::abs(tools::limit_rad(cand - pred_angle));
+      if (innov + (2.0 / 57.2957795) < angle_innov) {
+        chosen_yaw = cand;
+        angle_innov = innov;
+      }
+    };
+    try_candidate(armor.yaw_raw);
+    if (armor.has_yaw_alt) {
+      try_candidate(armor.yaw_alt);
+    }
+  } else if (update_count_ >= 3 && std::isfinite(armor.yaw_raw)) {
+    const double raw_innov = std::abs(tools::limit_rad(armor.yaw_raw - pred_angle));
+    if (angle_innov > (20.0 / 57.2957795) && raw_innov < (15.0 / 57.2957795)) {
+      chosen_yaw = armor.yaw_raw;
+      angle_innov = raw_innov;
+    }
+  }
+
+  // 若已锁旋转且全部候选角连续 20 帧仍偏离预测 >28°，说明 EKF 自身锁进错方向/错半径盆地，触发发散自动重锁。
+  if (spin_locked && angle_innov > (28.0 / 57.2957795)) {
+    bad_angle_streak_++;
+  } else {
+    bad_angle_streak_ = 0;
+  }
+
+  auto delta_angle = tools::limit_rad(chosen_yaw - center_yaw);
+  // 恢复 yaw/pitch 观测方差原值 4e-3，大倾角(>28.6°)仅适度放大距离方差防拽歪圆心；
+  // 正常帧保持 angle_r 原始值以收敛自转角速度 w 与低协方差 P_a；
+  // 已锁定多板旋转目标(jumped && update_count_>=12 && |w|>=1.2)时，对相对预测偏离 8°~16° 的
+  // 残留偏置做平滑二次膨胀，超过 16° 拉至 10.0 拒收坏朝向，彻底杜绝把 w 刹停并转嫁成假横移线速度 vy。
+  const double oblique = std::max(0.0, std::abs(delta_angle) - 0.50);
+  const double dist_r = log(std::abs(delta_angle) + 1) + 1 + 2.0 * oblique * oblique;
+  double angle_r = log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2;
   if (spin_locked) {
     constexpr double kSpinHuberRad = 8.0 / 57.2957795;
     constexpr double kSpinGateRad = 16.0 / 57.2957795;
@@ -296,8 +352,7 @@ void Target::update_ypda(const Armor & armor, int id)
   };
 
   const Eigen::VectorXd & ypd = armor.ypd_in_world;
-  const Eigen::VectorXd & ypr = armor.ypr_in_world;
-  Eigen::VectorXd z{{ypd[0], ypd[1], ypd[2], ypr[0]}};  //获得观测量
+  Eigen::VectorXd z{{ypd[0], ypd[1], ypd[2], chosen_yaw}};  //获得观测量
 
   ekf_.update(z, H, R, h, z_subtract);
 }
@@ -323,13 +378,17 @@ bool Target::diverged() const
   if (ekf_.x.size() != 11 || ekf_.P.rows() != 11 || ekf_.P.cols() != 11 ||
       !ekf_.x.allFinite() || !ekf_.P.allFinite())
     return true;
-  auto r_ok = ekf_.x[8] > 0.10 && ekf_.x[8] < 0.45;
-  auto l_ok = ekf_.x[8] + ekf_.x[9] > 0.10 && ekf_.x[8] + ekf_.x[9] < 0.45;
+  const double min_r = (armor_num_ == 4) ? 0.15 : 0.10;
+  auto r_ok = ekf_.x[8] > min_r && ekf_.x[8] < 0.45;
+  auto l_ok = ekf_.x[8] + ekf_.x[9] > min_r && ekf_.x[8] + ekf_.x[9] < 0.45;
   auto h_ok = std::abs(ekf_.x[10]) < 0.25;
+  auto angle_ok = bad_angle_streak_ < 25;
 
-  if (r_ok && l_ok && h_ok) return false;
+  if (r_ok && l_ok && h_ok && angle_ok) return false;
 
-  tools::logger()->debug("[Target] r={:.3f}, l={:.3f}, h={:.3f}", ekf_.x[8], ekf_.x[9], ekf_.x[10]);
+  tools::logger()->debug(
+    "[Target] r={:.3f}, l={:.3f}, h={:.3f}, bad_streak={}", ekf_.x[8], ekf_.x[9], ekf_.x[10],
+    bad_angle_streak_);
   return true;
 }
 

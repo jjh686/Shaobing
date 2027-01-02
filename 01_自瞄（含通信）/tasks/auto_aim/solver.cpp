@@ -60,13 +60,28 @@ void Solver::solve(Armor & armor) const
   const auto & object_points =
     (armor.type == ArmorType::big) ? BIG_ARMOR_POINTS : SMALL_ARMOR_POINTS;
 
-  cv::Vec3d rvec, tvec;
-  cv::solvePnP(
-    object_points, armor.points, camera_matrix_, distort_coeffs_, rvec, tvec, false,
+  std::vector<cv::Mat> rvecs, tvecs;
+  const int n_sol = cv::solvePnPGeneric(
+    object_points, armor.points, camera_matrix_, distort_coeffs_, rvecs, tvecs, false,
     cv::SOLVEPNP_IPPE);
 
-  Eigen::Vector3d xyz_in_camera;
-  cv::cv2eigen(tvec, xyz_in_camera);
+  cv::Mat rvec, tvec;
+  if (n_sol > 0 && !rvecs.empty() && !tvecs.empty()) {
+    rvec = rvecs[0];
+    tvec = tvecs[0];
+  } else {
+    cv::Vec3d rv, tv;
+    cv::solvePnP(
+      object_points, armor.points, camera_matrix_, distort_coeffs_, rv, tv, false,
+      cv::SOLVEPNP_IPPE);
+    rvec = cv::Mat(rv);
+    tvec = cv::Mat(tv);
+  }
+
+  cv::Mat tvec64;
+  tvec.convertTo(tvec64, CV_64F);
+  Eigen::Vector3d xyz_in_camera(
+    tvec64.at<double>(0), tvec64.at<double>(1), tvec64.at<double>(2));
   armor.xyz_in_gimbal = R_camera2gimbal_ * xyz_in_camera + t_camera2gimbal_;
   armor.xyz_in_world = R_gimbal2world_ * armor.xyz_in_gimbal;
 
@@ -78,6 +93,22 @@ void Solver::solve(Armor & armor) const
   Eigen::Matrix3d R_armor2world = R_gimbal2world_ * R_armor2gimbal;
   armor.ypr_in_gimbal = tools::eulers(R_armor2gimbal, 2, 1, 0);
   armor.ypr_in_world = tools::eulers(R_armor2world, 2, 1, 0);
+  armor.yaw_raw = armor.ypr_in_world[0];
+
+  armor.has_yaw_alt = false;
+  armor.yaw_alt = armor.yaw_raw;
+  if (rvecs.size() >= 2 && !rvecs[1].empty()) {
+    cv::Mat rmat_alt;
+    cv::Rodrigues(rvecs[1], rmat_alt);
+    Eigen::Matrix3d R_armor2camera_alt;
+    cv::cv2eigen(rmat_alt, R_armor2camera_alt);
+    Eigen::Matrix3d R_armor2world_alt = R_gimbal2world_ * R_camera2gimbal_ * R_armor2camera_alt;
+    const double alt_yaw = tools::eulers(R_armor2world_alt, 2, 1, 0)[0];
+    if (std::isfinite(alt_yaw)) {
+      armor.yaw_alt = alt_yaw;
+      armor.has_yaw_alt = true;
+    }
+  }
 
   armor.ypd_in_world = tools::xyz2ypd(armor.xyz_in_world);
 
@@ -203,138 +234,23 @@ void Solver::optimize_yaw(Armor & armor) const
   constexpr double SEARCH_RANGE = 140;  // degree
   auto yaw0 = tools::limit_rad(gimbal_ypr[0] - SEARCH_RANGE / 2 * CV_PI / 180.0);
 
-  // 固定已知装甲板倾角(armor_pitch_rad_ / 前哨站 -15°)联合搜索 yaw 并闭式线性重解 tvec，
-  // 消除 SOLVEPNP_IPPE 在 30°~45° 斜角下因俯仰歧义导致的距离虚高与连带 yaw 偏置。
-  if (armor.points.size() != 4) {
-    armor.yaw_raw = armor.ypr_in_world[0];
-    return;
-  }
-
-  std::vector<cv::Point2f> undistorted;
-  cv::undistortPoints(armor.points, undistorted, camera_matrix_, distort_coeffs_);
-  if (undistorted.size() != 4) {
-    armor.yaw_raw = armor.ypr_in_world[0];
-    return;
-  }
-
-  const double fx = camera_matrix_.at<double>(0, 0);
-  const double fy = camera_matrix_.at<double>(1, 1);
-  double x_n[4], y_n[4];
-  double xm = 0.0, ym = 0.0;
-  for (int k = 0; k < 4; ++k) {
-    x_n[k] = static_cast<double>(undistorted[k].x);
-    y_n[k] = static_cast<double>(undistorted[k].y);
-    xm += x_n[k];
-    ym += y_n[k];
-  }
-  xm *= 0.25;
-  ym *= 0.25;
-  double dx[4], dy[4];
-  double denom = 0.0;
-  for (int k = 0; k < 4; ++k) {
-    dx[k] = x_n[k] - xm;
-    dy[k] = y_n[k] - ym;
-    denom += dx[k] * dx[k] + dy[k] * dy[k];
-  }
-
-  const auto & object_points =
-    (armor.type == ArmorType::big) ? BIG_ARMOR_POINTS : SMALL_ARMOR_POINTS;
-  Eigen::Vector3d obj_pts[4];
-  for (int k = 0; k < 4; ++k) {
-    obj_pts[k] = Eigen::Vector3d(object_points[k].x, object_points[k].y, object_points[k].z);
-  }
-
-  const double pitch =
-    (armor.name == ArmorName::outpost) ? -15.0 * CV_PI / 180.0 : armor_pitch_rad_;
-  const double sin_pitch = std::sin(pitch);
-  const double cos_pitch = std::cos(pitch);
-  const Eigen::Matrix3d R_world2camera =
-    R_camera2gimbal_.transpose() * R_gimbal2world_.transpose();
-  const Eigen::Vector3d orig_t_camera =
-    R_camera2gimbal_.transpose() * (armor.xyz_in_gimbal - t_camera2gimbal_);
-  const double orig_tz = orig_t_camera.z();
-
+  // 固定 SOLVEPNP_IPPE 的稳定平移向量 tvec，仅沿世界系 yaw 搜索最小重投影误差，
+  // 杜绝自由重解 tz 覆盖 xyz_in_world 引发的 ±0.75m 测距跳变与假 vx/vy 尖峰。
   auto min_error = 1e10;
   auto best_yaw = armor.ypr_in_world[0];
-  Eigen::Vector3d best_t_camera = orig_t_camera;
-  bool has_refined_t = false;
 
-  if (denom > 1e-10) {
-    for (int i = 0; i < SEARCH_RANGE; i++) {
-      const double yaw = tools::limit_rad(yaw0 + i * CV_PI / 180.0);
-      const double sin_yaw = std::sin(yaw);
-      const double cos_yaw = std::cos(yaw);
-      // clang-format off
-      const Eigen::Matrix3d R_armor2world {
-        {cos_yaw * cos_pitch, -sin_yaw, cos_yaw * sin_pitch},
-        {sin_yaw * cos_pitch,  cos_yaw, sin_yaw * sin_pitch},
-        {         -sin_pitch,        0,           cos_pitch}
-      };
-      // clang-format on
-      const Eigen::Matrix3d R_armor2camera = R_world2camera * R_armor2world;
+  for (int i = 0; i < SEARCH_RANGE; i++) {
+    double yaw = tools::limit_rad(yaw0 + i * CV_PI / 180.0);
+    auto error = armor_reprojection_error(armor, yaw, (i - SEARCH_RANGE / 2) * CV_PI / 180.0);
 
-      Eigen::Vector3d q[4];
-      double num = 0.0;
-      for (int k = 0; k < 4; ++k) {
-        q[k] = R_armor2camera * obj_pts[k];
-        num += dx[k] * (q[k].x() - x_n[k] * q[k].z()) + dy[k] * (q[k].y() - y_n[k] * q[k].z());
-      }
-      const double tz = num / denom;
-      if (!std::isfinite(tz) || tz <= 0.2 || tz >= 25.0) continue;
-
-      double sum_xqz_qx = 0.0, sum_yqz_qy = 0.0;
-      for (int k = 0; k < 4; ++k) {
-        sum_xqz_qx += x_n[k] * q[k].z() - q[k].x();
-        sum_yqz_qy += y_n[k] * q[k].z() - q[k].y();
-      }
-      const double tx = xm * tz + 0.25 * sum_xqz_qx;
-      const double ty = ym * tz + 0.25 * sum_yqz_qy;
-
-      double error = 0.0;
-      bool valid_proj = true;
-      for (int k = 0; k < 4; ++k) {
-        const double Qz = q[k].z() + tz;
-        if (Qz <= 0.1) {
-          valid_proj = false;
-          break;
-        }
-        const double ex = fx * ((q[k].x() + tx) / Qz - x_n[k]);
-        const double ey = fy * ((q[k].y() + ty) / Qz - y_n[k]);
-        error += std::hypot(ex, ey);
-      }
-      if (!valid_proj) continue;
-
-      if (error < min_error) {
-        min_error = error;
-        best_yaw = yaw;
-        best_t_camera = Eigen::Vector3d(tx, ty, tz);
-        has_refined_t = true;
-      }
-    }
-  } else {
-    for (int i = 0; i < SEARCH_RANGE; i++) {
-      double yaw = tools::limit_rad(yaw0 + i * CV_PI / 180.0);
-      auto error = armor_reprojection_error(armor, yaw, (i - SEARCH_RANGE / 2) * CV_PI / 180.0);
-
-      if (error < min_error) {
-        min_error = error;
-        best_yaw = yaw;
-      }
+    if (error < min_error) {
+      min_error = error;
+      best_yaw = yaw;
     }
   }
 
   armor.yaw_raw = armor.ypr_in_world[0];
   armor.ypr_in_world[0] = best_yaw;
-
-  if (
-    has_refined_t && best_t_camera.allFinite() && best_t_camera.z() > 0.2 &&
-    best_t_camera.z() < 25.0 &&
-    (!(orig_tz > 0.2) ||
-     (best_t_camera.z() >= 0.5 * orig_tz && best_t_camera.z() <= 1.5 * orig_tz))) {
-    armor.xyz_in_gimbal = R_camera2gimbal_ * best_t_camera + t_camera2gimbal_;
-    armor.xyz_in_world = R_gimbal2world_ * armor.xyz_in_gimbal;
-    armor.ypd_in_world = tools::xyz2ypd(armor.xyz_in_world);
-  }
 }
 
 double Solver::SJTU_cost(

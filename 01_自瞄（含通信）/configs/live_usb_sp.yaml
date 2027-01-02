@@ -35,28 +35,28 @@ min_confidence: 0.60
 
 #####-----tracker参数-----#####
 min_detect_count: 3
-max_temp_lost_count: 55
+max_temp_lost_count: 80
 outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
 yaw_offset: 0.25 # degree (原 -0.6 -> -0.1 仍略偏右约 1.5cm -> +0.15 左移 ~1.3cm@3m; 越负越往右, 越大越往左)
 pitch_offset: -0.38 # degree (原 0.20 略偏上约 1cm -> 0.00 下压 ~1.05cm@3m; 越大越往上抬, 越小越往下压)
 comming_angle: 60 # degree
-leaving_angle: 30 # degree (中低速反小陀螺离去角；高速自转达到 center_aim_speed 时由中心候靶接管)
-max_fire_armor_angle: 26 # degree (追板模式正脸开火窗口：|delta_angle| <= 此值且+20ms不切板才发 mode=2)
+leaving_angle: 38 # degree (实测 86% 命中率黄金值：+38°(+3°迟滞=+41°)切板，回跳行程短、咬板快)
+max_fire_armor_angle: 32 # degree (实测 86% 命中率黄金值：|delta_angle| <= 32° 共 64° ≈ 440ms 连续无缝连射，单板连出 4~5 发)
 spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺选板与正脸窗口开火)
-center_aim_speed: 1.5 # rad/s (旋转靶中心候靶阈值：|w| 达此值锁圆心正前方打正脸，彻底消除云台锯齿滞后；设 99 可切回旧追板模式)
-center_fire_angle: 4.5 # degree (恒定时间窗关闭时的备用固定半窗)
-center_fire_time_offset: 0.098 # s (中心候靶纯触发补偿：正值提前、负值推迟；启用恒定时间窗扣除 13ms 前沿偏置后，-0.030 精确等价于 794c728 基准 -0.050，较过冲版 0.095 回调 125ms；现场按 ±0.010 微调)
-center_fire_half_window_time: 0.025 # s (恒定时间半窗，总窗宽 50ms；设 0 可一键退回固定 center_fire_angle)
+center_aim_speed: 99.0 # rad/s (设为 99 启用全弧段追板护航连射，免疫天鹅颈滑行延迟且大幅提高旋转射频；改回 1.5 可一键切回中心候靶)
+center_fire_angle: 4.5 # degree (中心候靶备用固定半窗)
+center_fire_time_offset: 0.098 # s (中心候靶备用触发补偿，当前追板模式下不生效)
+center_fire_half_window_time: 0.025 # s (中心候靶精准窄窗，已恢复 0.025 防切回时失准)
 center_fire_min_angle: 3.0 # degree (自适应开火半窗下限，防低速抢跑)
-center_fire_max_angle: 10.0 # degree (自适应开火半窗上限，防高速小陀螺窗太窄漏发)
+center_fire_max_angle: 10.0 # degree (中心候靶半窗上限，已恢复 10.0)
 center_fire_debounce_time: 0.012 # s (云台开火消抖时长：6 帧 @ 500Hz = 12ms)
 center_fire_speed_gain: 0.0 # s/(rad/s) (一阶转速微调系数，基准 2.8 rad/s；跨转速若有残差再填)
 armor_pitch_deg: 8 # degree (60x60 靶近竖直，10° 实测易在 3.5m 处诱发单板反向翻号，回调 8° 贴合近竖直板；换回标准 15° 实车装甲板时改回 15)
 decision_speed: 8 # rad/s
-high_speed_delay_time: 0.070 # s (原 0.035 -> 0.100 过冲 -> 回调 0.070；旋转靶可按 ±0.010 微调)
-low_speed_delay_time: 0.065 # s (原 0.030 -> 0.095 过冲 -> 回调 0.065；打偏后可+0.010、打偏前可-0.010微调)
+high_speed_delay_time: 0.050 # s (追板护航模式补足视觉+云台实测 ~50ms 稳态滞后，天鹅颈滑行延迟已由护航数学抵消)
+low_speed_delay_time: 0.045 # s (追板护航模式补足实测 -0.59° 云台跟踪滞后；若实测整体偏后可 +0.015，偏前可 -0.015)
 
 #####-----shooter参数-----#####
 first_tolerance: 3 # 近距离射击容差，degree

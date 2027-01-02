@@ -70,8 +70,9 @@ static uint16_t loader_jam_count         = 0;
 #define LOADER_SINGLE_MIN_SPEED         6500.0f  /* aps, 收尾保持足够推力顶过梯形齿高点(远高于 2200 堵转阈值) */
 #define LOADER_SINGLE_KP                120.0f   /* 仅在单发收尾距离终点 ~158° 内减速, 持续连射时不减速无缝接下一格 */
 #define LOADER_SINGLE_TOL_DEG           40.0f    /* 到位/无缝接格死区(转子 40° = 输出轴 1.1°) */
+#define LOADER_SINGLE_CANCEL_MAX_DEG    480.0f   /* 连射停火早撤阈值(转子 480° ≈ 37% 格，含制动滑行 <47% 格，弹未过天鹅颈高点直接取消不强补尾弹) */
 #define LOADER_SINGLE_TIMEOUT_MS        350.0f   /* 单格推弹保护超时 ms */
-#define LOADER_SINGLE_PHASE_MAX_ERR_DEG 450.0f   /* 相位锚点与实际偏差超此时重新对齐当前角度 */
+#define LOADER_SINGLE_PHASE_MAX_ERR_DEG 720.0f   /* 相位锚点与实际偏差超此时重新对齐当前角度(兼容早撤后 <600° 保留精准齿位相位) */
 #define LOADER_SINGLE_HOLD_DEADBAND_DEG 15.0f    /* 停位防回滑死区(转子 15° = 输出轴 0.42°) */
 #define LOADER_SINGLE_HOLD_KP           20.0f    /* 防弹柱重力回滑比例增益 */
 #define LOADER_SINGLE_HOLD_MAX_SPEED    1500.0f  /* 防回滑最大微调速度 aps */
@@ -808,13 +809,21 @@ void ShootTask()
 
     if (loader_single_active)
     {
-        /* 方案1 无缝连射 + 原子整格收尾:
-         * - 持续收到 LOAD_1_BULLET(静止靶/连续开火): 走到格尾不刹车不减速，直接无缝追加 +1296° 连续供弹(~10.8发/秒);
-         * - 途中撤回 LOAD_STOP(旋转靶50ms窄窗/失窗): 原子把当前这整整 1 格完整顶过天鹅颈高点再稳停防回滑。 */
+        /* 方案1+2 无缝连射 + 尾弹早撤/高速原子收尾:
+         * - 持续收到 LOAD_1_BULLET: 走到格尾不刹车不减速，直接无缝追加 +1296° 连续供弹(~10.8发/秒);
+         * - 连射途中(chain_cnt > 0)撤回 LOAD_STOP:
+         *   * 若本格刚走 <= 480°(弹未过天鹅颈高点): 立刻早撤主动刹停并回退 1 格相位锚点，杜绝“为了凑行程甩枪打空”的尾弹;
+         *   * 若本格已过 480°(rem < 816°): 全速 19000 aps 在 <=47ms 内干脆收尾，落入切板前 63ms 护航窗口内命中。
+         * - 首发单点(chain_cnt == 0): 始终完整原子走完 1 格，保证点射/窄窗不吞弹。 */
         const float rem = loader_single_target_angle - loader->measure.total_angle;
+        const float prog = LOADER_SINGLE_BULLET_ROTOR_DEG - rem;
         const uint8_t timed_out = ((now - loader_single_start_ms) >= LOADER_SINGLE_TIMEOUT_MS);
         const uint8_t reached   = (rem <= LOADER_SINGLE_TOL_DEG);
         const uint8_t cont_fire = (shoot_cmd_recv.load_mode == LOAD_1_BULLET) && fric_ready && !timed_out;
+        const uint8_t early_cancel =
+            (!cont_fire) && (!reached) && (!timed_out) &&
+            (loader_single_chain_cnt > 0u) &&
+            (prog <= LOADER_SINGLE_CANCEL_MAX_DEG);
         ShootMotorEnable(loader);
         ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
         DJIMotorOuterLoop(loader, SPEED_LOOP);
@@ -827,6 +836,19 @@ void ShootTask()
             if (loader_single_chain_cnt < 255u)
                 loader_single_chain_cnt++;
             DJIMotorSetRef(loader, LOADER_SINGLE_CONT_SPEED);
+        }
+        else if (early_cancel)
+        {
+            /* 连射尾弹早撤: 未过天鹅颈高点直接取消这一格，回退 1 格锚点保持齿位零漂移，不加冷却立刻备战下一板 */
+            loader_single_target_angle -= LOADER_SINGLE_BULLET_ROTOR_DEG;
+            loader_single_active        = 0;
+            loader_single_cooldown_end  = now;
+            loader_single_hold_ms       = 0.0f;
+            loader_single_hold_active   = 0;
+            loader_single_chain_cnt     = 0;
+            loader_single_hold_anchor   = loader->measure.total_angle;
+            DJIMotorSetRef(loader, 0.0f);
+            DJIMotorRequestSpeedReset(loader, 0);
         }
         else if (reached || timed_out)
         {
