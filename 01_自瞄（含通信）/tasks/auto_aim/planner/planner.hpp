@@ -50,6 +50,11 @@ private:
   double center_aim_speed_;
   double center_fire_angle_;
   double center_fire_time_offset_;
+  double center_fire_half_window_time_;
+  double center_fire_min_angle_;
+  double center_fire_max_angle_;
+  double center_fire_debounce_time_;
+  double center_fire_speed_gain_;
   double low_speed_delay_time_, high_speed_delay_time_, decision_speed_;
 
   TinySolver * yaw_solver_;
