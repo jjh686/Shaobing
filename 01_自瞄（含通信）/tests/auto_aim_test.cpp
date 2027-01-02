@@ -45,7 +45,7 @@ const std::string keys =
   "{usb            | false             | 接入C板USB SP姿态与目标控制，不发送开火请求}"
   "{usb-check      | 0                 | 只接收SP状态的秒数，不启动相机或发送数据}"
   // [USB_SP 修改 结束]
-  "{bullet-speed   | 23                | MPC预览使用的假定弹速(m/s)，范围10到25}"
+  "{bullet-speed   | 23                | MPC预览使用的假定弹速(m/s)，范围5到25}"
   "{snapshot-dir   | logs/live_auto_aim | 输入图像、重投影和元数据保存目录}"
   "{start-index s  | 0                 | 视频起始帧下标    }"
   "{end-index e    | 0                 | 视频结束帧下标    }"
@@ -136,9 +136,9 @@ int main(int argc, char * argv[]) try
     tools::logger()->error("Invalid start/end frame indices.");
     return 2;
   }
-  if (use_mpc && (!std::isfinite(preview_bullet_speed) || preview_bullet_speed < 10 ||
+  if (use_mpc && (!std::isfinite(preview_bullet_speed) || preview_bullet_speed < 5 ||
                   preview_bullet_speed > 25)) {
-    tools::logger()->error("MPC preview bullet speed must be between 10 and 25 m/s.");
+    tools::logger()->error("MPC preview bullet speed must be between 5 and 25 m/s.");
     return 2;
   }
 
@@ -387,7 +387,7 @@ int main(int argc, char * argv[]) try
         w = board_feedback->q.w(); x = board_feedback->q.x();
         y = board_feedback->q.y(); z = board_feedback->q.z();
         const auto speed = board_feedback->state.bullet_speed;
-        if (speed >= 10 && speed <= 25) effective_speed = speed;
+        if (std::isfinite(speed) && speed >= 5 && speed <= 25) effective_speed = speed;
       }
       const auto epoch = pose_ok ? board_feedback->epoch : 0;
       if (pose_ok != previous_pose_ok || epoch != previous_epoch) reset_tracker();
@@ -507,7 +507,7 @@ int main(int argc, char * argv[]) try
             latest_usb_stats.crc_errors),62);
           line(fmt::format("Pose: {} | board mode: {} | track: {}",
             pose_ok ? "LIVE" : "STALE / NO CONTROL", board_feedback ? int(board_feedback->mode) : -1, tracking_color),88);
-          line(fmt::format("Planning speed {:.1f} m/s | detected {} | tracked {}",
+          line(fmt::format("Planning speed {:.2f} m/s | detected {} | tracked {}",
             effective_speed, detected_count, targets.size()),114);
           line("Numbers below = computed targets. Actual TX mode is shown above.",140);
           line("Field                    Protocol units                 Degree conversion",178);
@@ -528,7 +528,7 @@ int main(int argc, char * argv[]) try
           preview_plan.yaw_acc, preview_plan.pitch, preview_plan.pitch_vel, preview_plan.pitch_acc);
         // [USB_SP 新增 开始] 日志中的TX为成功写入USB驱动的帧数，不是板端ACK。
         if (usb) {
-          tools::logger()->info("[USB SP] RX={} TX={} TX_mode={} board_mode={} pose={} speed={:.1f}m/s error={}",
+          tools::logger()->info("[USB SP] RX={} TX={} TX_mode={} board_mode={} pose={} speed={:.2f}m/s error={}",
             latest_usb_stats.rx_frames, latest_usb_stats.tx_frames, latest_usb_stats.last_tx_mode,
             board_feedback ? int(board_feedback->mode) : -1,
             pose_ok, effective_speed, latest_usb_stats.error);
@@ -737,7 +737,8 @@ int main(int argc, char * argv[]) try
           preview_data["reported_bullet_speed_mps"] = board_feedback ?
             nlohmann::json(board_feedback->state.bullet_speed) : nlohmann::json(nullptr);
           preview_data["bullet_speed_fallback"] = !board_feedback ||
-            board_feedback->state.bullet_speed < 10 || board_feedback->state.bullet_speed > 25;
+            !std::isfinite(board_feedback->state.bullet_speed) ||
+            board_feedback->state.bullet_speed < 5 || board_feedback->state.bullet_speed > 25;
         }
         meta["control_preview"] = std::move(preview_data);
       }

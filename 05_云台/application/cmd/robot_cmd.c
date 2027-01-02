@@ -304,7 +304,7 @@ void RobotCMDTask(void)
         }
 
         /* CH6(RD 旋钮) 视觉自动射击总保险(5%开 / 3%关滞回):
-         * 未拧开 = 纯视觉跟随不转摩擦轮; 拧开 = 40000 aps 满档预转 + 自适应门控自动连发 */
+         * 未拧开 = 纯视觉跟随不转摩擦轮; 拧开 = 25000 aps 满档预转 + 自适应门控自动连发 */
         float rd_ratio = ReadRdKnobRatio(rc);
         if (!ready)
             vision_fire_armed = 0;
@@ -381,7 +381,7 @@ void RobotCMDTask(void)
         if (vision_fire_armed)
         {
             shoot.friction_mode = FRICTION_ON;
-            shoot.bullet_speed  = SMALL_AMU_30; /* 40000 aps, 对齐手控最高档 */
+            shoot.bullet_speed  = SMALL_AMU_30; /* 25000 aps, 对齐手控最高档 */
             if (vision_fire_locked)
             {
 #if VISION_FIRE_SINGLE_SHOT_ENABLE

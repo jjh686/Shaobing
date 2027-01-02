@@ -66,8 +66,8 @@ Planner::Planner(const std::string & config_path)
 
 Plan Planner::plan(Target target, double bullet_speed)
 {
-  // 0. Check bullet speed
-  if (bullet_speed < 10 || bullet_speed > 25) {
+  // 0. Check bullet speed (放宽下限至 5 m/s 以兼容 25000 aps 实测 9.42 m/s 低速档)
+  if (!std::isfinite(bullet_speed) || bullet_speed < 5 || bullet_speed > 25) {
     bullet_speed = 23;
   }
 
