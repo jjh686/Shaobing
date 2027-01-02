@@ -256,8 +256,8 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
                      armor.name == ArmorName::five);
 
   if (is_balance) {
-    // 收紧初锁线速度方差(25->4, ±2m/s)，保留自转方差 25，抑制重锁首板切板假横移脉冲
-    Eigen::VectorXd P0_dig{{1, 4, 1, 4, 1, 4, 0.4, 25, 0.02, 0.02, 0.02}};
+    // 收紧初锁线速度方差(25->4, ±2m/s)与垂向速度/高低差初值方差，保留自转方差 25
+    Eigen::VectorXd P0_dig{{1, 4, 1, 4, 1, 0.25, 0.4, 25, 0.02, 0.02, 0.001}};
     target_ = Target(armor, t, 0.2, 2, P0_dig);
   }
 
@@ -273,8 +273,8 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
 
   else {
     // 初值半径 0.28m 贴合 60x60 考核靶(0.30~0.32m)并兼顾实车/40x40(0.20~0.26m)；
-    // 保留收紧后的线速度方差(4)与自转方差(25)，同时收紧 l/h 初值方差防首帧掰成偏心椭圆
-    Eigen::VectorXd P0_dig{{1, 4, 1, 4, 1, 4, 0.4, 25, 0.02, 0.004, 0.004}};
+    // 保留水平速度方差(4)与自转方差(25)，收紧垂向 vz(0.25) 与 h(0.001) 初值方差抑制首圈上下过冲
+    Eigen::VectorXd P0_dig{{1, 4, 1, 4, 1, 0.25, 0.4, 25, 0.02, 0.004, 0.001}};
     target_ = Target(armor, t, 0.28, 4, P0_dig);
   }
 

@@ -96,37 +96,40 @@ void Target::predict(double dt)
 
   // Piecewise White Noise Model
   // https://github.com/rlabbe/Kalman-and-Bayesian-Filters-in-Python/blob/master/07-Kalman-Filter-Math.ipynb
-  double v1, v2;
+  double v1, v_z, v2;
   if (name == ArmorName::outpost) {
-    v1 = 10;   // 前哨站加速度方差
-    v2 = 0.1;  // 前哨站角加速度方差
+    v1 = 10;    // 前哨站水平加速度方差
+    v_z = 0.05; // 前哨站垂直固定，严控垂向漂移
+    v2 = 0.1;   // 前哨站角加速度方差
   } else {
-    v1 = 36;  // 保持线加速度过程噪声原值 36（80 在旋转靶切板时易诱发假横移速度尖峰）
-    v2 = 36;  // 收紧角加速度过程噪声(400->100->36, σ≈6 rad/s²)，抑制单帧 PnP 朝向抖动导致的 w 锯齿波动
+    v1 = 36;    // 保持水平线加速度过程噪声原值 36（80 在旋转靶切板时易诱发假横移速度尖峰）
+    v_z = 0.05; // 垂向(z/vz)与水平解耦：地面车无 6m/s² 垂直猛跳，强平滑板高差/转轴微倾且 0.85s 内仍可跟上 20cm 台阶/斜坡
+    v2 = 36;    // 收紧角加速度过程噪声(400->100->36, σ≈6 rad/s²)，抑制单帧 PnP 朝向抖动导致的 w 锯齿波动
   }
   auto a = dt * dt * dt * dt / 4;
   auto b = dt * dt * dt / 2;
   auto c = dt * dt;
   // 给普通目标几何参数 (r, l, h) 注入极小持续过程噪声，防止初锁估歪后协方差归零永久锁死；
-  // 前哨站/基地几何固定仍保持 0。
+  // 前哨站/基地几何固定仍保持 0。垂向高低差 h 进一步收紧至 2e-6，抑制切板周期性上下晃动。
   const bool fixed_geometry = (name == ArmorName::outpost || name == ArmorName::base);
   const double abs_dt = std::max(0.0, dt);
   const double q_r = fixed_geometry ? 0.0 : (2e-5 * abs_dt);
-  const double q_lh = fixed_geometry ? 0.0 : (1e-5 * abs_dt);
+  const double q_l = fixed_geometry ? 0.0 : (1e-5 * abs_dt);
+  const double q_h = fixed_geometry ? 0.0 : (2e-6 * abs_dt);
   // 预测过程噪声偏差的方差
   // clang-format off
   Eigen::MatrixXd Q{
-    {a * v1, b * v1,      0,      0,      0,      0,      0,      0,   0,    0,    0},
-    {b * v1, c * v1,      0,      0,      0,      0,      0,      0,   0,    0,    0},
-    {     0,      0, a * v1, b * v1,      0,      0,      0,      0,   0,    0,    0},
-    {     0,      0, b * v1, c * v1,      0,      0,      0,      0,   0,    0,    0},
-    {     0,      0,      0,      0, a * v1, b * v1,      0,      0,   0,    0,    0},
-    {     0,      0,      0,      0, b * v1, c * v1,      0,      0,   0,    0,    0},
-    {     0,      0,      0,      0,      0,      0, a * v2, b * v2,   0,    0,    0},
-    {     0,      0,      0,      0,      0,      0, b * v2, c * v2,   0,    0,    0},
-    {     0,      0,      0,      0,      0,      0,      0,      0, q_r,    0,    0},
-    {     0,      0,      0,      0,      0,      0,      0,      0,   0, q_lh,    0},
-    {     0,      0,      0,      0,      0,      0,      0,      0,   0,    0, q_lh}
+    {a * v1, b * v1,      0,      0,       0,       0,      0,      0,   0,   0,   0},
+    {b * v1, c * v1,      0,      0,       0,       0,      0,      0,   0,   0,   0},
+    {     0,      0, a * v1, b * v1,       0,       0,      0,      0,   0,   0,   0},
+    {     0,      0, b * v1, c * v1,       0,       0,      0,      0,   0,   0,   0},
+    {     0,      0,      0,      0, a * v_z, b * v_z,      0,      0,   0,   0,   0},
+    {     0,      0,      0,      0, b * v_z, c * v_z,      0,      0,   0,   0,   0},
+    {     0,      0,      0,      0,       0,       0, a * v2, b * v2,   0,   0,   0},
+    {     0,      0,      0,      0,       0,       0, b * v2, c * v2,   0,   0,   0},
+    {     0,      0,      0,      0,       0,       0,      0,      0, q_r,   0,   0},
+    {     0,      0,      0,      0,       0,       0,      0,      0,   0, q_l,   0},
+    {     0,      0,      0,      0,       0,       0,      0,      0,   0,   0, q_h}
   };
   // clang-format on
 
