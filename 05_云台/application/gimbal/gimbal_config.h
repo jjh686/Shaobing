@@ -252,11 +252,11 @@
 #define VISION_RX_TIMEOUT_MS 100u
 #define VISION_TARGET_HOLD_MS 80u
 #define VISION_STARTUP_GRACE_MS 1500u
-/* 实测满档(25000 aps, HT-X3009 测速仪均速)弹速 9.42 m/s，供视觉 Planner 直接计算真实弹道下坠与飞行时间。 */
-#define VISION_NOMINAL_SPEED_MPS 9.42f
+/* 25000 aps 3m 实射反推等效弹速 12.2 m/s (15.0 m/s 偏低 ~10 cm、9.42 m/s 偏高 ~20 cm，精算抬高 +10.1 cm 居中)。 */
+#define VISION_NOMINAL_SPEED_MPS 12.2f
 /* 视觉自动射击门控参数（RD 旋钮总保险 + 角速度同步锁 + 准星门控 + 10格单发步进点射） */
 #define VISION_FIRE_SINGLE_SHOT_ENABLE   1u      /* 1 = 精准单发步进(一发一发打, 推荐), 0 = 连续速度环连发 */
-#define VISION_FIRE_SINGLE_COOLDOWN_MS   220.0f  /* 缩短冷却至 220ms(~3.4发/秒上限, 与 0.45+ 转/秒四块装甲板节奏不撞拍) */
+#define VISION_FIRE_SINGLE_COOLDOWN_MS   50.0f   /* 高频单发步进冷却 50ms(75ms推弹+50ms冷却≈125ms, 上限 ~8发/秒, 减少停顿供弹卡滞同时留足摩擦轮回速) */
 #define VISION_FIRE_RD_ARM_ON            0.05f   /* RD 旋钮武装开启阈值(过最左 5% 死区) */
 #define VISION_FIRE_RD_ARM_OFF           0.03f   /* RD 旋钮武装关闭滞回阈值 */
 #define VISION_FIRE_VEL_SYNC_MAX_RAD_S   (50.0f * GIMBAL_RAD_PER_DEG)  /* 甩枪拦截(原 120°/s -> 50°/s): 仅当云台与目标同步跟稳后才扣扳机 */
