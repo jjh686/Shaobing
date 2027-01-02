@@ -65,11 +65,12 @@ static uint16_t loader_jam_count         = 0;
  * - 连续射击期间保持相位累加，多发零累计漂移；打完强制冷却等待摩擦轮满速回稳与下一发准星重检。
  */
 #define LOADER_SINGLE_BULLET_ROTOR_DEG  (360.0f * REDUCTION_RATIO_LOADER / (float)NUM_PER_CIRCLE) /* 10格: 1296.0° */
-#define LOADER_SINGLE_MAX_SPEED         19000.0f /* aps, 干脆顶过天鹅颈高点(~75ms/发, 对齐满档连发转速) */
+#define LOADER_SINGLE_MAX_SPEED         19000.0f /* aps, 首发/单发干脆顶过天鹅颈高点(~70ms/发, 最小化旋转靶触发延迟) */
+#define LOADER_SINGLE_CONT_SPEED        14000.0f /* aps, 持续开火无缝连射巡航转速(≈10.8发/秒, 不停顿供弹且保护 25000 摩擦轮不吃速) */
 #define LOADER_SINGLE_MIN_SPEED         6500.0f  /* aps, 收尾保持足够推力顶过梯形齿高点(远高于 2200 堵转阈值) */
-#define LOADER_SINGLE_KP                120.0f   /* 仅在距离终点 ~158° 内收尾减速, 不提前泄力 */
-#define LOADER_SINGLE_TOL_DEG           40.0f    /* 到位死区(转子 40° = 输出轴 1.1°) */
-#define LOADER_SINGLE_TIMEOUT_MS        350.0f   /* 单发推弹保护超时 ms */
+#define LOADER_SINGLE_KP                120.0f   /* 仅在单发收尾距离终点 ~158° 内减速, 持续连射时不减速无缝接下一格 */
+#define LOADER_SINGLE_TOL_DEG           40.0f    /* 到位/无缝接格死区(转子 40° = 输出轴 1.1°) */
+#define LOADER_SINGLE_TIMEOUT_MS        350.0f   /* 单格推弹保护超时 ms */
 #define LOADER_SINGLE_PHASE_MAX_ERR_DEG 450.0f   /* 相位锚点与实际偏差超此时重新对齐当前角度 */
 #define LOADER_SINGLE_HOLD_DEADBAND_DEG 15.0f    /* 停位防回滑死区(转子 15° = 输出轴 0.42°) */
 #define LOADER_SINGLE_HOLD_KP           20.0f    /* 防弹柱重力回滑比例增益 */
@@ -84,6 +85,7 @@ static float   loader_single_start_ms     = 0.0f;
 static float   loader_single_cooldown_end = 0.0f;
 static float   loader_single_hold_ms      = 0.0f;
 static uint8_t loader_single_hold_active  = 0;
+static uint8_t loader_single_chain_cnt    = 0; /* 0=首发(19000 aps快踢), >0=无缝连射巡航(14000 aps) */
 
 /* 摩擦轮转速到位互锁(带滞回):
  * 起射要求左右实测均达到目标 85% 以上确保初速; 已起射后允许连发瞬时掉速至 72% 才停拨盘,
@@ -493,6 +495,7 @@ void ShootTask()
         loader_single_cooldown_end = 0.0f;
         loader_single_hold_ms      = 0.0f;
         loader_single_hold_active  = 0;
+        loader_single_chain_cnt    = 0;
         fric_ref_ramp           = 0.0f;
         fric_ready              = 0;
         fric_start_unjam_state  = FRIC_UNJAM_IDLE;
@@ -532,6 +535,7 @@ void ShootTask()
         loader_single_cooldown_end = 0.0f;
         loader_single_hold_ms      = 0.0f;
         loader_single_hold_active  = 0;
+        loader_single_chain_cnt    = 0;
         ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
         if (shoot_cmd_recv.load_mode != LOAD_REVERSE)
         {
@@ -554,6 +558,7 @@ void ShootTask()
         loader_single_cooldown_end = 0.0f;
         loader_single_hold_ms      = 0.0f;
         loader_single_hold_active  = 0;
+        loader_single_chain_cnt    = 0;
         ShootUpdateFeedback();
         return;
     }
@@ -778,9 +783,10 @@ void ShootTask()
         loader_single_phase_valid = 0;
         loader_single_hold_ms     = 0.0f;
         loader_single_hold_active = 0;
+        loader_single_chain_cnt   = 0;
     }
 
-    /* 单发触发: 仅在空闲、冷却期满且摩擦轮满速就绪时锁定整整 1 格(1296°)行程 */
+    /* 单发/无缝连射触发: 空闲、冷却期满且摩擦轮满速就绪时锁定整整 1 格(1296°)行程 */
     if (shoot_cmd_recv.load_mode == LOAD_1_BULLET && fric_ready &&
         loader && loader->feedback_seen &&
         !loader_single_active && now >= loader_single_cooldown_end)
@@ -797,32 +803,54 @@ void ShootTask()
         loader_single_start_ms      = now;
         loader_single_hold_ms       = 0.0f;
         loader_single_hold_active   = 0;
+        loader_single_chain_cnt     = 0;
     }
 
     if (loader_single_active)
     {
-        /* 原子走完已触发的这 1 颗弹(即使途中 load_mode 退回 LOAD_STOP 也不半推卡口) */
+        /* 方案1 无缝连射 + 原子整格收尾:
+         * - 持续收到 LOAD_1_BULLET(静止靶/连续开火): 走到格尾不刹车不减速，直接无缝追加 +1296° 连续供弹(~10.8发/秒);
+         * - 途中撤回 LOAD_STOP(旋转靶50ms窄窗/失窗): 原子把当前这整整 1 格完整顶过天鹅颈高点再稳停防回滑。 */
         const float rem = loader_single_target_angle - loader->measure.total_angle;
-        const uint8_t done = (rem <= LOADER_SINGLE_TOL_DEG) ||
-                             ((now - loader_single_start_ms) >= LOADER_SINGLE_TIMEOUT_MS);
+        const uint8_t timed_out = ((now - loader_single_start_ms) >= LOADER_SINGLE_TIMEOUT_MS);
+        const uint8_t reached   = (rem <= LOADER_SINGLE_TOL_DEG);
+        const uint8_t cont_fire = (shoot_cmd_recv.load_mode == LOAD_1_BULLET) && fric_ready && !timed_out;
         ShootMotorEnable(loader);
         ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
         DJIMotorOuterLoop(loader, SPEED_LOOP);
-        if (done)
+
+        if (reached && cont_fire)
+        {
+            /* 持续开火: 不刹车、不清积分、无冷却，直接无缝衔接下一格 */
+            loader_single_target_angle += LOADER_SINGLE_BULLET_ROTOR_DEG;
+            loader_single_start_ms      = now;
+            if (loader_single_chain_cnt < 255u)
+                loader_single_chain_cnt++;
+            DJIMotorSetRef(loader, LOADER_SINGLE_CONT_SPEED);
+        }
+        else if (reached || timed_out)
         {
             loader_single_active       = 0;
             loader_single_cooldown_end = now + VISION_FIRE_SINGLE_COOLDOWN_MS;
             loader_single_hold_ms      = 0.0f;
             loader_single_hold_active  = 0;
+            loader_single_chain_cnt    = 0;
             /* 防回滑基准严格锁定在停下时的实测角，绝不把未走完的死区残差(<=40°)在停火后往前补推 */
             loader_single_hold_anchor  = loader->measure.total_angle;
-            if ((now - loader_single_start_ms) >= LOADER_SINGLE_TIMEOUT_MS)
+            if (timed_out)
                 loader_single_phase_valid = 0;
             DJIMotorSetRef(loader, 0.0f);
             DJIMotorRequestSpeedReset(loader, 0);
         }
+        else if (cont_fire)
+        {
+            /* 持续开火中不提前减速: 首发 19000 aps 干脆起推, 连射段 14000 aps 丝滑巡航 */
+            const float spd = (loader_single_chain_cnt == 0u) ? LOADER_SINGLE_MAX_SPEED : LOADER_SINGLE_CONT_SPEED;
+            DJIMotorSetRef(loader, spd);
+        }
         else
         {
+            /* 停火收尾: 原子走完当前整格并按比例平滑刹停在下一格位 */
             float spd = rem * LOADER_SINGLE_KP;
             if (spd > LOADER_SINGLE_MAX_SPEED) spd = LOADER_SINGLE_MAX_SPEED;
             if (spd < LOADER_SINGLE_MIN_SPEED) spd = LOADER_SINGLE_MIN_SPEED;
