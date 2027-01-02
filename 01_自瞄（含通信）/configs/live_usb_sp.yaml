@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # [USB_SP 新增配置] 实时USB联动：C板原始四元数 + MPC mode0/1/2（是否开火由 auto_fire 与 C板 RD 旋钮共同门控）。
 # enemy_color: "red"
 enemy_color: "red"
@@ -143,3 +144,150 @@ aim_time: 0.150         # s
 wait_time: 0.300        # s
 command_fire_gap: 0.080 # s
 predict_time: 0.150     # s
+=======
+# [USB_SP 新增配置] 实时USB联动：C板原始四元数 + MPC mode0/1/2（是否开火由 auto_fire 与 C板 RD 旋钮共同门控）。
+# enemy_color: "red"
+enemy_color: "red"
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/tiny_resnet.onnx
+yolo11_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/yolo11.xml
+yolov8_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/yolov8.xml
+yolov5_model_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/yolov5.xml
+device: CPU # 若小电脑安装了 Intel 核显 OpenVINO GPU 插件，可改为 GPU 进一步提速
+min_confidence: 0.60
+use_traditional: true
+
+#####-----ROI-----#####
+roi: 
+  x: 420
+  y: 50
+  width: 600
+  height: 600
+
+use_roi: false
+
+#####-----传统方法参数-----#####
+threshold: 150
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+min_confidence: 0.60
+
+#####-----tracker参数-----#####
+min_detect_count: 3
+max_temp_lost_count: 55
+outpost_max_temp_lost_count: 75
+
+#####-----aimer参数-----#####
+yaw_offset: 0.15 # degree (原 -0.6 -> -0.1 仍略偏右约 1.5cm -> +0.15 左移 ~1.3cm@3m; 越负越往右, 越大越往左)
+pitch_offset: 0.00 # degree (原 0.20 略偏上约 1cm -> 0.00 下压 ~1.05cm@3m; 越大越往上抬, 越小越往下压)
+comming_angle: 60 # degree
+leaving_angle: 30 # degree (中低速反小陀螺离去角；高速自转达到 center_aim_speed 时由中心候靶接管)
+max_fire_armor_angle: 26 # degree (追板模式正脸开火窗口：|delta_angle| <= 此值且+20ms不切板才发 mode=2)
+spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺选板与正脸窗口开火)
+center_aim_speed: 1.5 # rad/s (旋转靶中心候靶阈值：|w| 达此值锁圆心正前方打正脸，彻底消除云台锯齿滞后；设 99 可切回旧追板模式)
+center_fire_angle: 4.5 # degree (中心候靶严格正脸开火半窗：±4.5° 在 0.45 转/秒下约 56ms 窗口，收紧散布)
+center_fire_time_offset: 0.010 # s (中心候靶过门时机精调：负值推迟、正值提前；0.065 实射明显偏早，回调 55ms 至 0.010 实测；现场可按 ±0.010 微调)
+center_fire_adaptive_window: true # 启用随转速自适应恒定时间窗（在 center_fire_ref_speed 处与固定 4.5°/0.010 严格等价，设 false 一键退回纯固定角）
+center_fire_ref_speed: 2.8 # rad/s (自适应基准转速 ≈0.45转/秒，对应半窗时长 4.5°/2.8rad/s ≈ 28ms)
+center_fire_min_angle: 3.0 # degree (自适应开火半窗下限，防低速窗口过宽抢跑)
+center_fire_max_angle: 9.0 # degree (自适应开火半窗上限，防高速窗太窄漏发且严格限制在装甲板有效宽度内)
+center_fire_speed_gain: 0.0 # s/(rad/s) (一阶转速斜率微调：高速偏晚加正值、偏早减负值，默认 0 不偏移基准)
+armor_pitch_deg: 8 # degree (60x60 靶近竖直，10° 实测易在 3.5m 处诱发单板反向翻号，回调 8° 贴合近竖直板；换回标准 15° 实车装甲板时改回 15)
+decision_speed: 8 # rad/s
+high_speed_delay_time: 0.070 # s (原 0.035 -> 0.100 过冲 -> 回调 0.070；旋转靶可按 ±0.010 微调)
+low_speed_delay_time: 0.065 # s (原 0.030 -> 0.095 过冲 -> 回调 0.065；打偏后可+0.010、打偏前可-0.010微调)
+
+#####-----shooter参数-----#####
+first_tolerance: 3 # 近距离射击容差，degree
+second_tolerance: 2 # 远距离射击容差，degree
+judge_distance: 2 #距离判断阈值
+auto_fire: true # 是否由自瞄控制射击（需同时拧开遥控 RD 旋钮才会真开火）
+
+camera_name: "hikrobot"
+# [高速追踪曝光与亮度优化] 曝光设为 5.5ms（兼顾防拖影、高亮度与 100+ FPS 满速推理）；
+# gain 超硬件上限时驱动会自动钳位到相机最大增益；gamma < 1.0 由相机芯片硬件提亮暗部数字且不过曝灯条（越小暗部越亮，0.55~0.85 可调）。
+exposure_ms: 5.5
+gain: 20.0
+gamma: 0.7
+vid_pid: "2bdf:0001"
+
+# 与05_云台的GIMBAL_TO_IMU_ROTATION一致：云台+Y映射到IMU+X，M=Rz(-90deg)。
+# USB回传原始四元数，Solver使用M^T R(q) M；不能改回单位阵。
+# 2026-11-22只接收602帧核对：本矩阵与板端pitch一致，单位阵平均偏差12.76度。
+# 这只核对两端坐标一致性；剩余安装误差仍需标定。电控改矩阵时须同步此处。
+R_gimbal2imubody: [0, 1, 0, -1, 0, 0, 0, 0, 1]
+
+# [8mm 镜头内参] 实测 945 帧实车旋转中心回归反推 fx≈2420.3 px（斜率残差仅 -0.84%）；
+# 后续可用圆点标定板跑 calibrate_camera 替换为实测精确内参与畸变。
+camera_matrix: [2420.0, 0.0, 720.0, 0.0, 2420.0, 540.0, 0.0, 0.0, 1.0]
+distort_coeffs: [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# [手眼外参归正] 原值系照抄 demo.yaml（带 -1.53° 假 roll，导致竖直装甲板 optimize_yaw 翻号/偏置）；
+# 改为理想正装矩阵（云台 X=相机 Z, 云台 Y=-相机 X, 云台 Z=-相机 Y），剩余微小零偏由 yaw_offset/pitch_offset 微调。
+R_camera2gimbal: [0.0, 0.0, 1.0, -1.0, 0.0, 0.0, 0.0, -1.0, 0.0]
+# 相机位于枪管正上方居中，横向偏移 y 由原 0.095006290298006682 归零为 0.0
+t_camera2gimbal: [0.094969301833534511, 0.0, 0.050987066291756609]
+
+#####-----cboard参数-----#####
+quaternion_canid: 0x100
+bullet_speed_canid: 0x101
+send_canid: 0xff
+can_interface: "can0"
+
+#####-----gimbal参数-----#####
+# [USB_SP 修改] 固定当前C板序列号，避免ttyACM编号改变/选错设备。
+com_port: "/dev/serial/by-id/usb-YueLuEmbedded_Vision_Comm_port_315D324A3034-if00"
+usb_rx_timeout_ms: 100
+usb_target_timeout_ms: 100
+# 云台固件名义弹速已对齐实测 23m/s；Planner支持10..25，超范围兜底 23m/s。
+
+#####-----planner-----#####
+fire_thresh: 0.04 # rad (~2.3°)，放行高速移动靶加减速，仅在小陀螺切板大跳变时停火
+
+# 柔化 MPC 加速度上限并加入速度权重 Q[1]，抑制切板/噪点产生的 ±180°/s 速度毛刺
+max_yaw_acc: 28
+Q_yaw: [2e6, 2e3]
+R_yaw: [1]
+
+max_pitch_acc: 35
+Q_pitch: [2e6, 2e3]
+R_pitch: [1]
+
+#####-----buff_detector参数-----#####
+detect:
+  contrast: 1
+  brightness: 
+    blue: -120
+    red: -100
+  brightness_threshold:
+    blue: 120
+    red: 40
+  morphology_size:
+    blue: 3
+    red: 3
+  dilate_size: 2
+  # canny_low_threshold: 100
+  # canny_high_threshold: 180
+  # approx_epsilon: 1.0
+  R_contours_min_area: 200
+  R_contours_max_area: 600
+  fanblades_head_contours_min_area: 3000
+  fanblades_head_contours_max_area: 8000
+  fanblades_body_contours_min_area: 1000
+  fanblades_body_contours_max_area: 4000
+  standard_fanblade_path: /home/wangjiaming/文档/GitHub/RM_11_13/01_自瞄（含通信）/assets/standard_fanblade.jpg
+
+#####-----buff_aimer参数-----#####
+aim_time: 0.150         # s
+wait_time: 0.300        # s
+command_fire_gap: 0.080 # s
+predict_time: 0.150     # s
+>>>>>>> a1e570e4e5c7078eabcb4100fe30ce7f786e60b9
