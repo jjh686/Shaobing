@@ -256,7 +256,7 @@
 #define VISION_NOMINAL_SPEED_MPS 12.2f
 /* 视觉自动射击门控参数（RD 旋钮总保险 + 角速度同步锁 + 准星门控 + 10格单发步进点射） */
 #define VISION_FIRE_SINGLE_SHOT_ENABLE   1u      /* 1 = 精准单发步进(一发一发打, 推荐), 0 = 连续速度环连发 */
-#define VISION_FIRE_SINGLE_COOLDOWN_MS   50.0f   /* 高频单发步进冷却 50ms(75ms推弹+50ms冷却≈125ms, 上限 ~8发/秒, 减少停顿供弹卡滞同时留足摩擦轮回速) */
+#define VISION_FIRE_SINGLE_COOLDOWN_MS   40.0f   /* 高频单发步进冷却 40ms(75ms推弹+40ms冷却≈115ms, 上限 ~8.5发/秒, 保留1296°完整单发步进防半推回滑) */
 #define VISION_FIRE_RD_ARM_ON            0.05f   /* RD 旋钮武装开启阈值(过最左 5% 死区) */
 #define VISION_FIRE_RD_ARM_OFF           0.03f   /* RD 旋钮武装关闭滞回阈值 */
 #define VISION_FIRE_VEL_SYNC_MAX_RAD_S   (50.0f * GIMBAL_RAD_PER_DEG)  /* 甩枪拦截(原 120°/s -> 50°/s): 仅当云台与目标同步跟稳后才扣扳机 */
