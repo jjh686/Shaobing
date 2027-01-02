@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include "tools/math_tools.hpp"
@@ -44,6 +45,21 @@ Planner::Planner(const std::string & config_path)
     (yaml["center_fire_angle"] ? yaml["center_fire_angle"].as<double>() : 6.0) / 57.2957795;
   center_fire_time_offset_ =
     yaml["center_fire_time_offset"] ? yaml["center_fire_time_offset"].as<double>() : 0.0;
+  center_fire_adaptive_window_ =
+    yaml["center_fire_adaptive_window"] ? yaml["center_fire_adaptive_window"].as<bool>() : false;
+  center_fire_ref_speed_ = std::max(
+    0.5, yaml["center_fire_ref_speed"] ? yaml["center_fire_ref_speed"].as<double>() : 2.8);
+  center_fire_min_angle_ =
+    (yaml["center_fire_min_angle"] ? yaml["center_fire_min_angle"].as<double>() : 3.0) /
+    57.2957795;
+  center_fire_max_angle_ =
+    (yaml["center_fire_max_angle"] ? yaml["center_fire_max_angle"].as<double>() : 9.0) /
+    57.2957795;
+  if (center_fire_min_angle_ > center_fire_max_angle_) {
+    std::swap(center_fire_min_angle_, center_fire_max_angle_);
+  }
+  center_fire_speed_gain_ =
+    yaml["center_fire_speed_gain"] ? yaml["center_fire_speed_gain"].as<double>() : 0.0;
   decision_speed_ = tools::read<double>(yaml, "decision_speed");
   high_speed_delay_time_ = tools::read<double>(yaml, "high_speed_delay_time");
   low_speed_delay_time_ = tools::read<double>(yaml, "low_speed_delay_time");
@@ -163,10 +179,25 @@ Plan Planner::plan(Target target, double bullet_speed)
   bool facing_ok = false;
   if (use_center_aim) {
     // 中心候靶模式：枪口稳守圆心正前方（无切板跳变与动态滞后），仅在严格满足 EKF 收敛门控且
-    // 经 center_fire_time_offset_ 校准后的预测命中时刻正脸过门窄窗内开火（负值推迟、正值提前）。
+    // 经时间偏移校准后的预测命中时刻正脸过门窄窗内开火（负值推迟、正值提前）。
+    // 启用 center_fire_adaptive_window_ 时，以 center_fire_ref_speed_ 下的 center_fire_angle_
+    // 为基准恒定时间半窗随 |w| 自适应缩放角度（[min_angle, max_angle]），在基准转速处与原参数
+    // 100% 零偏差兼容，同时消除全速段 1/|w| 前沿触发漂移与高速窄窗漏发。
+    const double spin_abs = std::max(0.5, impact_spin_rate);
+    double fire_half_angle = center_fire_angle_;
+    double effective_time_offset = center_fire_time_offset_;
+    if (center_fire_adaptive_window_) {
+      const double ref_half_window_time = center_fire_angle_ / center_fire_ref_speed_;
+      fire_half_angle = std::clamp(
+        spin_abs * ref_half_window_time, center_fire_min_angle_, center_fire_max_angle_);
+      const double clamp_edge_drift = (fire_half_angle / spin_abs) - ref_half_window_time;
+      effective_time_offset =
+        center_fire_time_offset_ - clamp_edge_drift +
+        center_fire_speed_gain_ * (impact_spin_rate - center_fire_ref_speed_);
+    }
     double min_abs_delta = std::abs(center_aim.delta_angle);
-    if (center_spin_converged && std::abs(center_fire_time_offset_) > 1e-6) {
-      impact_target.predict(center_fire_time_offset_);
+    if (center_spin_converged && std::abs(effective_time_offset) > 1e-6) {
+      impact_target.predict(effective_time_offset);
       const auto fire_armors = impact_target.armor_xyza_list();
       const Eigen::VectorXd fire_x = impact_target.ekf_x();
       if (
@@ -182,7 +213,7 @@ Plan Planner::plan(Target target, double bullet_speed)
         }
       }
     }
-    facing_ok = center_spin_converged && (min_abs_delta <= center_fire_angle_);
+    facing_ok = center_spin_converged && (min_abs_delta <= fire_half_angle);
   } else {
     const double max_facing_rad = is_spinning ? max_fire_armor_angle_ : kStaticMaxFacingAngleRad;
     facing_ok = std::abs(center_aim.delta_angle) <= max_facing_rad;

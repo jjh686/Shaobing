@@ -48,6 +48,11 @@ spin_select_speed: 0.8 # rad/s (目标转速达此值启用反小陀螺选板与
 center_aim_speed: 1.5 # rad/s (旋转靶中心候靶阈值：|w| 达此值锁圆心正前方打正脸，彻底消除云台锯齿滞后；设 99 可切回旧追板模式)
 center_fire_angle: 4.5 # degree (中心候靶严格正脸开火半窗：±4.5° 在 0.45 转/秒下约 56ms 窗口，收紧散布)
 center_fire_time_offset: 0.010 # s (中心候靶过门时机精调：负值推迟、正值提前；0.065 实射明显偏早，回调 55ms 至 0.010 实测；现场可按 ±0.010 微调)
+center_fire_adaptive_window: true # 启用随转速自适应恒定时间窗（在 center_fire_ref_speed 处与固定 4.5°/0.010 严格等价，设 false 一键退回纯固定角）
+center_fire_ref_speed: 2.8 # rad/s (自适应基准转速 ≈0.45转/秒，对应半窗时长 4.5°/2.8rad/s ≈ 28ms)
+center_fire_min_angle: 3.0 # degree (自适应开火半窗下限，防低速窗口过宽抢跑)
+center_fire_max_angle: 9.0 # degree (自适应开火半窗上限，防高速窗太窄漏发且严格限制在装甲板有效宽度内)
+center_fire_speed_gain: 0.0 # s/(rad/s) (一阶转速斜率微调：高速偏晚加正值、偏早减负值，默认 0 不偏移基准)
 armor_pitch_deg: 8 # degree (60x60 靶近竖直，10° 实测易在 3.5m 处诱发单板反向翻号，回调 8° 贴合近竖直板；换回标准 15° 实车装甲板时改回 15)
 decision_speed: 8 # rad/s
 high_speed_delay_time: 0.070 # s (原 0.035 -> 0.100 过冲 -> 回调 0.070；旋转靶可按 ±0.010 微调)
