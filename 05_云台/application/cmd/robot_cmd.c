@@ -389,7 +389,7 @@ void RobotCMDTask(void)
                 shoot.shoot_rate = 0.0f;
 #else
                 shoot.load_mode  = LOAD_BURSTFIRE;
-                shoot.shoot_rate = VISION_FIRE_SHOOT_RATE; /* 6.0 发/秒 */
+                shoot.shoot_rate = VISION_FIRE_SHOOT_RATE; /* 连射模式 (~10发/秒) */
 #endif
             }
             else

@@ -255,7 +255,7 @@
 /* 25000 aps 3m 实射反推等效弹速 12.2 m/s (15.0 m/s 偏低 ~10 cm、9.42 m/s 偏高 ~20 cm，精算抬高 +10.1 cm 居中)。 */
 #define VISION_NOMINAL_SPEED_MPS 12.2f
 /* 视觉自动射击门控参数（RD 旋钮总保险 + 角速度同步锁 + 准星门控 + 10格单发步进点射） */
-#define VISION_FIRE_SINGLE_SHOT_ENABLE   1u      /* 1 = 精准单发步进(一发一发打, 推荐), 0 = 连续速度环连发 */
+#define VISION_FIRE_SINGLE_SHOT_ENABLE   0u      /* 0 = 连续速度环连射(不停顿供弹), 1 = 精准单发步进 */
 #define VISION_FIRE_SINGLE_COOLDOWN_MS   40.0f   /* 高频单发步进冷却 40ms(75ms推弹+40ms冷却≈115ms, 上限 ~8.5发/秒, 保留1296°完整单发步进防半推回滑) */
 #define VISION_FIRE_RD_ARM_ON            0.05f   /* RD 旋钮武装开启阈值(过最左 5% 死区) */
 #define VISION_FIRE_RD_ARM_OFF           0.03f   /* RD 旋钮武装关闭滞回阈值 */
@@ -269,7 +269,7 @@
 #define VISION_FIRE_MOVING_PITCH_IN_RAD  (1.8f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_MOVING_YAW_OUT_RAD   (2.4f * GIMBAL_RAD_PER_DEG)
 #define VISION_FIRE_MOVING_PITCH_OUT_RAD (2.4f * GIMBAL_RAD_PER_DEG)
-#define VISION_FIRE_SHOOT_RATE           6.0f    /* 连发回退模式射频(发/秒, 仅 SINGLE_SHOT_ENABLE=0 时生效) */
+#define VISION_FIRE_SHOOT_RATE           8.0f    /* 连发模式射频系数(10格拨盘实测 = 8.0*360*36/8 = 12960 aps ≈ 10发/秒, 仅 SINGLE_SHOT_ENABLE=0 生效) */
 #define VISION_FIRE_DEBOUNCE_FRAMES      6u      /* 6 × 2ms = 12ms(原 4ms): 必须连续稳态瞄准 12ms 才允许扣扳机 */
 #define VISION_FIRE_HOLD_FRAMES          15u     /* 仅连发回退模式使用; 单发模式下失窗立即撤指令, 已触发的1发由shoot.c原子走完 */
 #endif
