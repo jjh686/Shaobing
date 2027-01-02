@@ -23,7 +23,10 @@ static float hibernate_time = 0, dead_time = 0;
  * 判定用「speed 低 + Output 高 + 漏桶累计 160ms」, 防止单帧弹性抖动清零计时导致久堵不退
  */
 #define LOADER_STALL_SPEED      2200.0f     /* aps, 低于此且高出力视为堵转 */
-#define LOADER_STALL_OUT        5000.0f     /* 电流指令, 高于此视为硬顶(匹配 6A 限流) */
+#define LOADER_STALL_OUT        7500.0f     /* 电流指令, 高于此视为硬顶(匹配 9A 限流, 防止顶坡大推力误判卡弹) */
+#define LOADER_MAX_CURRENT_OUT  9000.0f     /* 拨盘最大电流指令(9A, C610 满量程 ±10000 = ±10A) */
+#define LOADER_SPEED_INTEGRAL_LIMIT 4500.0f /* 速度环积分上限(4.5A, 应对梯形齿高点阻力) */
+#define LOADER_HOLD_CURRENT_OUT 3500.0f     /* 单发停位防回滑保持电流上限(3.5A, 低于堵转阈值且不发热) */
 #define LOADER_STALL_MS         160.0f      /* 漏桶累计多久判定卡弹 */
 #define LOADER_STALL_DECAY_RATE 3.0f        /* 正常转动时漏桶衰减倍率(按 dt_ms 缩放, 原 5ms 周期减 15ms = 3x) */
 #define LOADER_REV_STALL_SPEED  1000.0f     /* 反转过程中低于此且高出力视为反卡 */
@@ -62,18 +65,25 @@ static uint16_t loader_jam_count         = 0;
  * - 连续射击期间保持相位累加，多发零累计漂移；打完强制冷却等待摩擦轮满速回稳与下一发准星重检。
  */
 #define LOADER_SINGLE_BULLET_ROTOR_DEG  (360.0f * REDUCTION_RATIO_LOADER / (float)NUM_PER_CIRCLE) /* 10格: 1296.0° */
-#define LOADER_SINGLE_MAX_SPEED         12000.0f /* aps, 干脆推弹速度(~120ms/发, 远高于 2200 堵转阈值) */
-#define LOADER_SINGLE_MIN_SPEED         3500.0f  /* aps, 收尾最低速度(高于 2200 防误判堵转) */
-#define LOADER_SINGLE_KP                40.0f    /* 距离终点 300° 内开始线性减速 */
+#define LOADER_SINGLE_MAX_SPEED         19000.0f /* aps, 干脆顶过天鹅颈高点(~75ms/发, 对齐满档连发转速) */
+#define LOADER_SINGLE_MIN_SPEED         6500.0f  /* aps, 收尾保持足够推力顶过梯形齿高点(远高于 2200 堵转阈值) */
+#define LOADER_SINGLE_KP                120.0f   /* 仅在距离终点 ~158° 内收尾减速, 不提前泄力 */
 #define LOADER_SINGLE_TOL_DEG           40.0f    /* 到位死区(转子 40° = 输出轴 1.1°) */
 #define LOADER_SINGLE_TIMEOUT_MS        350.0f   /* 单发推弹保护超时 ms */
 #define LOADER_SINGLE_PHASE_MAX_ERR_DEG 450.0f   /* 相位锚点与实际偏差超此时重新对齐当前角度 */
+#define LOADER_SINGLE_HOLD_DEADBAND_DEG 15.0f    /* 停位防回滑死区(转子 15° = 输出轴 0.42°) */
+#define LOADER_SINGLE_HOLD_KP           20.0f    /* 防弹柱重力回滑比例增益 */
+#define LOADER_SINGLE_HOLD_MAX_SPEED    1500.0f  /* 防回滑最大微调速度 aps */
+#define LOADER_SINGLE_HOLD_MAX_MS       1000.0f  /* 连续顶住防回滑超时后重新对齐锚点, 防止长期堵顶 */
 
 static uint8_t loader_single_active       = 0;
 static uint8_t loader_single_phase_valid  = 0;
 static float   loader_single_target_angle = 0.0f;
+static float   loader_single_hold_anchor  = 0.0f;
 static float   loader_single_start_ms     = 0.0f;
 static float   loader_single_cooldown_end = 0.0f;
+static float   loader_single_hold_ms      = 0.0f;
+static uint8_t loader_single_hold_active  = 0;
 
 /* 摩擦轮转速到位互锁(带滞回):
  * 起射要求左右实测均达到目标 85% 以上确保初速; 已起射后允许连发瞬时掉速至 72% 才停拨盘,
@@ -133,6 +143,14 @@ static void ShootFricSetPulseMode(uint8_t enable)
         friction_r->motor_settings.close_loop_type    = loop_type;
         DJIMotorRequestSpeedReset(friction_r, 0);
     }
+}
+
+static void ShootLoaderSetMaxOut(float max_out)
+{
+    if (!loader) return;
+    const float i_lim = (max_out < LOADER_SPEED_INTEGRAL_LIMIT) ? max_out : LOADER_SPEED_INTEGRAL_LIMIT;
+    loader->motor_controller.speed_PID.MaxOut        = max_out;
+    loader->motor_controller.speed_PID.IntegralLimit = i_lim;
 }
 
 /* 调试开关: 1=忽略遥控让拨盘恒速转, 0=正常遥控控制 */
@@ -221,28 +239,28 @@ void ShootInit()
                 .MaxOut = 200,
             },
             .speed_PID = {
-                .Kp = 3,                // 3, 正常工作落在线性区
-                .Ki = 0.3,              // 0.3, 补稳态误差
+                .Kp = 5.0f,             // 提高速度环刚度, 顶过梯形齿高点时不掉力
+                .Ki = 8.0f,             // 1kHz(dt=0.001s)下提供真实抗阻力积分补力(原 0.3 几乎为 0)
                 .Kd = 0,
-                .Improve = PID_Integral_Limit,
-                .IntegralLimit = 2000,
-                .MaxOut = 6000,         // 6A (C610 满量程 ±10000 = ±10A)
-                .Output_LPF_RC = 0.01f, // 10ms 滤波, 兼顾平滑与干脆换向
+                .Improve = PID_Integral_Limit | PID_OutputFilter,
+                .IntegralLimit = LOADER_SPEED_INTEGRAL_LIMIT,  // 允许最高 4.5A 积分顶力, 应对弹柱高点阻力
+                .MaxOut = LOADER_MAX_CURRENT_OUT, // 9A (C610 满量程 ±10000 = ±10A)
+                .Output_LPF_RC = 0.003f,// 3ms 轻量滤波, 直通 C610 硬件 FOC 电流环无滞后且不抖动
             },
             .current_PID = {
-                .Kp = 0.7f,             // 保持 <1.0 避免 1ms CAN 反馈延迟引发 500Hz 震荡
-                .Ki = 50.0f,            // PIDCalculate 乘 dt(0.001s)，50.0 对应 ~30ms 平滑追满 6A
+                .Kp = 0.7f,
+                .Ki = 50.0f,
                 .Kd = 0,
                 .Improve = PID_Integral_Limit,
-                .IntegralLimit = 6000,  // 与 MaxOut 一致，允许稳态跟踪满 6A
-                .MaxOut = 6000,         // 与 speed_PID.MaxOut 同步为 6A
+                .IntegralLimit = LOADER_MAX_CURRENT_OUT,
+                .MaxOut = LOADER_MAX_CURRENT_OUT,
             },
         },
         .controller_setting_init_config = {
             .angle_feedback_source = MOTOR_FEED,
             .speed_feedback_source = MOTOR_FEED,
             .outer_loop_type = SPEED_LOOP,
-            .close_loop_type = CURRENT_LOOP | SPEED_LOOP,
+            .close_loop_type = SPEED_LOOP, // C610 内置 20kHz 硬件电流环, 去掉冗余软件电流环消除 ~40ms 起步滞后
             .motor_reverse_flag = MOTOR_DIRECTION_NORMAL,
         },
         .motor_type = M2006
@@ -308,6 +326,7 @@ static uint8_t LoaderJamHandler(void)
         if (now < loader_reverse_end && loader_rev_stall_ms < LOADER_REV_STALL_MS)
         {
             ShootMotorEnable(loader);
+            ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
             DJIMotorOuterLoop(loader, SPEED_LOOP);
             DJIMotorSetRef(loader, loader_reverse_speed);
             return 1;
@@ -429,6 +448,7 @@ static uint8_t LoaderJamHandler(void)
     loader_rev_stall_ms = 0.0f;
     DJIMotorRequestSpeedReset(loader, 0);
     ShootMotorEnable(loader);
+    ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
     DJIMotorOuterLoop(loader, SPEED_LOOP);
     DJIMotorSetRef(loader, loader_reverse_speed);
     LOGWARNING("[SHOOT] loader jam #%d, reversing (%d/%d, %d aps x %d ms)",
@@ -460,6 +480,7 @@ void ShootTask()
         DJIMotorStop(friction_l);
         DJIMotorStop(friction_r);
         DJIMotorStop(loader);
+        ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
         DJIMotorSetRef(friction_l, 0.0f);
         DJIMotorSetRef(friction_r, 0.0f);
         DJIMotorSetRef(loader, 0.0f);
@@ -470,6 +491,8 @@ void ShootTask()
         loader_single_active       = 0;
         loader_single_phase_valid  = 0;
         loader_single_cooldown_end = 0.0f;
+        loader_single_hold_ms      = 0.0f;
+        loader_single_hold_active  = 0;
         fric_ref_ramp           = 0.0f;
         fric_ready              = 0;
         fric_start_unjam_state  = FRIC_UNJAM_IDLE;
@@ -477,15 +500,6 @@ void ShootTask()
         fric_start_loader_done  = 0;
         fric_start_jam_ms       = 0.0f;
         fric_start_unjam_rev_ms = 0.0f;
-        ShootUpdateFeedback();
-        return;
-    }
-
-    if (fric_start_unjam_state == FRIC_UNJAM_IDLE && LoaderJamHandler())
-    {
-        loader_single_active       = 0;
-        loader_single_phase_valid  = 0;
-        loader_single_cooldown_end = 0.0f;
         ShootUpdateFeedback();
         return;
     }
@@ -500,9 +514,9 @@ void ShootTask()
 
     ShootMotorEnable(friction_l);
     ShootMotorEnable(friction_r);
-    ShootMotorEnable(loader);
 
-    /* 关闭摩擦轮时立即终止脱困与单发步进并恢复常规环路, 重置单次计数 */
+    /* 射击挡位关闭(未开摩擦轮且非手动反转)时, 拨盘必须硬件级断力清积分(与急停等价),
+     * 严禁高 Ki 残余积分或卡弹状态在关火后继续推动拨弹盘出弹。 */
     if (shoot_cmd_recv.friction_mode != FRICTION_ON)
     {
         if (fric_start_unjam_state == FRIC_UNJAM_FRIC_REV ||
@@ -516,12 +530,40 @@ void ShootTask()
         loader_single_active       = 0;
         loader_single_phase_valid  = 0;
         loader_single_cooldown_end = 0.0f;
+        loader_single_hold_ms      = 0.0f;
+        loader_single_hold_active  = 0;
+        ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
+        if (shoot_cmd_recv.load_mode != LOAD_REVERSE)
+        {
+            loader_state        = LOADER_NORMAL;
+            loader_stall_ms     = 0.0f;
+            loader_rev_stall_ms = 0.0f;
+            loader_grace_end    = 0.0f;
+            DJIMotorStop(loader);
+            DJIMotorSetRef(loader, 0.0f);
+            DJIMotorRequestSpeedReset(loader, 0);
+        }
+    }
+
+    if (fric_start_unjam_state == FRIC_UNJAM_IDLE &&
+        (shoot_cmd_recv.friction_mode == FRICTION_ON || shoot_cmd_recv.load_mode == LOAD_REVERSE) &&
+        LoaderJamHandler())
+    {
+        loader_single_active       = 0;
+        loader_single_phase_valid  = 0;
+        loader_single_cooldown_end = 0.0f;
+        loader_single_hold_ms      = 0.0f;
+        loader_single_hold_active  = 0;
+        ShootUpdateFeedback();
+        return;
     }
 
     /* ===== 起步脱困流程: 0~150ms 拨盘先退半颗弹, 150~350ms 双摩擦轮 8000 脉冲反转吐弹 ===== */
     if (fric_start_unjam_state != FRIC_UNJAM_IDLE)
     {
         fric_ready = 0;
+        ShootMotorEnable(loader);
+        ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
 
         /* 拨盘退半颗弹 (0~200ms, 带 100ms 反卡提前停) */
         if (!fric_start_loader_done)
@@ -618,20 +660,20 @@ void ShootTask()
         return;
     }
 
-    /* ===== 1. 摩擦轮分档设速 + 软启动/减速斜坡 (对齐 basic_framework 实测值) ===== */
+    /* ===== 1. 摩擦轮分档设速 + 软启动/减速斜坡 (最高档下调至 25000 aps) ===== */
     float fric_target = 0.0f;
     if (shoot_cmd_recv.friction_mode == FRICTION_ON)
     {
         switch (shoot_cmd_recv.bullet_speed)
         {
         case SMALL_AMU_15:
-            fric_target = 20000.0f;
+            fric_target = 15000.0f;
             break;
         case SMALL_AMU_18:
-            fric_target = 30000.0f;
+            fric_target = 20000.0f;
             break;
         case SMALL_AMU_30:
-            fric_target = 40000.0f;
+            fric_target = 25000.0f;
             break;
         default:
             fric_target = 2000.0f;
@@ -712,6 +754,8 @@ void ShootTask()
                 DJIMotorRequestSpeedReset(friction_r, 0);
                 DJIMotorSetRef(friction_l, 0.0f);
                 DJIMotorSetRef(friction_r, 0.0f);
+                ShootMotorEnable(loader);
+                ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
                 DJIMotorOuterLoop(loader, SPEED_LOOP);
                 DJIMotorSetRef(loader, FRIC_START_UNJAM_SPEED);
                 LOGWARNING("[SHOOT] fric start jam, loader back + fric rev 8000");
@@ -730,9 +774,10 @@ void ShootTask()
     if (!fric_ready ||
         (shoot_cmd_recv.load_mode != LOAD_1_BULLET && shoot_cmd_recv.load_mode != LOAD_STOP))
     {
-        loader_single_active = 0;
-        if (shoot_cmd_recv.load_mode != LOAD_1_BULLET && shoot_cmd_recv.load_mode != LOAD_STOP)
-            loader_single_phase_valid = 0;
+        loader_single_active      = 0;
+        loader_single_phase_valid = 0;
+        loader_single_hold_ms     = 0.0f;
+        loader_single_hold_active = 0;
     }
 
     /* 单发触发: 仅在空闲、冷却期满且摩擦轮满速就绪时锁定整整 1 格(1296°)行程 */
@@ -750,6 +795,8 @@ void ShootTask()
         loader_single_phase_valid   = 1;
         loader_single_active        = 1;
         loader_single_start_ms      = now;
+        loader_single_hold_ms       = 0.0f;
+        loader_single_hold_active   = 0;
     }
 
     if (loader_single_active)
@@ -758,11 +805,17 @@ void ShootTask()
         const float rem = loader_single_target_angle - loader->measure.total_angle;
         const uint8_t done = (rem <= LOADER_SINGLE_TOL_DEG) ||
                              ((now - loader_single_start_ms) >= LOADER_SINGLE_TIMEOUT_MS);
+        ShootMotorEnable(loader);
+        ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
         DJIMotorOuterLoop(loader, SPEED_LOOP);
         if (done)
         {
             loader_single_active       = 0;
             loader_single_cooldown_end = now + VISION_FIRE_SINGLE_COOLDOWN_MS;
+            loader_single_hold_ms      = 0.0f;
+            loader_single_hold_active  = 0;
+            /* 防回滑基准严格锁定在停下时的实测角，绝不把未走完的死区残差(<=40°)在停火后往前补推 */
+            loader_single_hold_anchor  = loader->measure.total_angle;
             if ((now - loader_single_start_ms) >= LOADER_SINGLE_TIMEOUT_MS)
                 loader_single_phase_valid = 0;
             DJIMotorSetRef(loader, 0.0f);
@@ -781,34 +834,100 @@ void ShootTask()
         switch (shoot_cmd_recv.load_mode)
         {
         case LOAD_STOP:
-        case LOAD_1_BULLET: /* 冷却中或摩擦轮未就绪时稳停等待下一发 */
-            DJIMotorOuterLoop(loader, SPEED_LOOP);
-            DJIMotorSetRef(loader, 0.0f);
+        case LOAD_1_BULLET: /* 视觉单发冷却/待发时仅在真实倒滑(>15°)才轻力防回滑; 其余停火场景一律硬件断力零电流 */
+            if (fric_ready && loader_single_phase_valid && loader && loader->feedback_seen)
+            {
+                const float hold_err = loader_single_hold_anchor - loader->measure.total_angle;
+                if (hold_err > LOADER_SINGLE_HOLD_DEADBAND_DEG &&
+                    hold_err < LOADER_SINGLE_PHASE_MAX_ERR_DEG)
+                {
+                    loader_single_hold_ms += dt_ms;
+                    if (loader_single_hold_ms >= LOADER_SINGLE_HOLD_MAX_MS)
+                    {
+                        loader_single_hold_anchor = loader->measure.total_angle;
+                        loader_single_hold_ms     = 0.0f;
+                        loader_single_hold_active = 0;
+                        DJIMotorStop(loader);
+                        ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
+                        DJIMotorSetRef(loader, 0.0f);
+                        DJIMotorRequestSpeedReset(loader, 0);
+                    }
+                    else
+                    {
+                        float hold_spd = (hold_err - LOADER_SINGLE_HOLD_DEADBAND_DEG) * LOADER_SINGLE_HOLD_KP;
+                        if (hold_spd > LOADER_SINGLE_HOLD_MAX_SPEED)
+                            hold_spd = LOADER_SINGLE_HOLD_MAX_SPEED;
+                        loader_single_hold_active = 1;
+                        ShootMotorEnable(loader);
+                        ShootLoaderSetMaxOut(LOADER_HOLD_CURRENT_OUT);
+                        DJIMotorOuterLoop(loader, SPEED_LOOP);
+                        DJIMotorSetRef(loader, hold_spd);
+                    }
+                }
+                else
+                {
+                    loader_single_hold_ms = 0.0f;
+                    if (loader_single_hold_active)
+                    {
+                        loader_single_hold_active = 0;
+                        DJIMotorRequestSpeedReset(loader, 0);
+                    }
+                    ShootMotorEnable(loader);
+                    ShootLoaderSetMaxOut(LOADER_HOLD_CURRENT_OUT);
+                    DJIMotorOuterLoop(loader, SPEED_LOOP);
+                    DJIMotorSetRef(loader, 0.0f);
+                }
+            }
+            else
+            {
+                loader_single_hold_ms     = 0.0f;
+                loader_single_hold_active = 0;
+                DJIMotorStop(loader);
+                ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
+                DJIMotorSetRef(loader, 0.0f);
+                DJIMotorRequestSpeedReset(loader, 0);
+            }
             break;
         case LOAD_3_BULLET:
+            ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
             if (!fric_ready)
             {
-                DJIMotorOuterLoop(loader, SPEED_LOOP);
+                DJIMotorStop(loader);
                 DJIMotorSetRef(loader, 0.0f);
+                DJIMotorRequestSpeedReset(loader, 0);
                 break;
             }
+            ShootMotorEnable(loader);
             DJIMotorOuterLoop(loader, ANGLE_LOOP);
             DJIMotorSetRef(loader, loader->measure.total_angle + 3 * ONE_BULLET_DELTA_ANGLE);
             hibernate_time = DWT_GetTimeline_ms();
             dead_time = 300;
             break;
         case LOAD_BURSTFIRE:
+            ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
+            if (!fric_ready)
+            {
+                DJIMotorStop(loader);
+                DJIMotorSetRef(loader, 0.0f);
+                DJIMotorRequestSpeedReset(loader, 0);
+                break;
+            }
+            ShootMotorEnable(loader);
             DJIMotorOuterLoop(loader, SPEED_LOOP);
-            DJIMotorSetRef(loader, fric_ready ? (shoot_cmd_recv.shoot_rate * 360 * REDUCTION_RATIO_LOADER / 8) : 0.0f);
+            DJIMotorSetRef(loader, shoot_cmd_recv.shoot_rate * 360 * REDUCTION_RATIO_LOADER / 8);
             break;
         case LOAD_REVERSE:
+            ShootMotorEnable(loader);
+            ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
             DJIMotorOuterLoop(loader, SPEED_LOOP);
             DJIMotorSetRef(loader, LOADER_REVERSE_SPEED);
             loader_retry_cnt = 0;
             break;
         default:
-            DJIMotorOuterLoop(loader, SPEED_LOOP);
+            DJIMotorStop(loader);
+            ShootLoaderSetMaxOut(LOADER_MAX_CURRENT_OUT);
             DJIMotorSetRef(loader, 0.0f);
+            DJIMotorRequestSpeedReset(loader, 0);
             break;
         }
     }
